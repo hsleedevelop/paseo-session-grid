@@ -1,0 +1,9 @@
+{
+  "id": "grid-view",
+  "name": "Session Grid",
+  "description": "Every open Paseo session on every host as one live grid, with status filters, search and terminal agent status.",
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.19.1"
+  }
+}

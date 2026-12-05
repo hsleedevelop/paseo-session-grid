@@ -1,0 +1,352 @@
+# Paseo Grid View — 스펙 v0.1
+
+작성일: 2026-12-05 · 대상: Paseo 0.19.1 (daemon·app) · 상태: Draft
+
+## 1. 한 줄 요약
+
+Paseo에 연결된 모든 호스트의 **실행 중 세션(agent + terminal)** 을 한 화면에 축소 타일 그리드로 보여준다. 타일은 실시간으로 갱신되고, 상단 탭에서 호스트를 토글하며, 타일을 누르면 해당 워크스페이스로 이동한다.
+
+## 2. 목표 / 비목표
+
+**목표**
+
+- G1. 전체 호스트·전체 워크스페이스의 세션을 한 화면에서 훑어본다.
+- G2. Agent 세션(chat)은 타임라인이 스트리밍되는 모습이 타일에 보인다.
+- G3. Terminal 세션은 화면 출력이 타일에 보인다. 터미널 안에서 직접 실행한 `claude`, `codex` CLI도 터미널로서 그대로 보인다.
+- G4. 상단 탭으로 호스트를 켜고 끈다.
+- G5. 타일 클릭으로 해당 워크스페이스(가능하면 해당 agent/terminal 탭)로 이동한다.
+
+**비목표 (v1)**
+
+- 타일 안에서 입력, 프롬프트 전송, 권한 응답. 그리드는 읽기 전용 관제판이다.
+- 터미널 안 CLI의 provider 자동 판별(Claude인지 Codex인지). 7.3 참고.
+- 아카이브된 세션, 과거 세션 히스토리.
+- 서버(daemon) 측 코드. v1은 client entry만 쓴다.
+
+## 3. 용어
+
+| 용어 | 뜻 |
+| --- | --- |
+| 세션 | Paseo agent 1개 또는 workspace terminal 1개 |
+| 타일 | 세션 1개의 축소 미리보기 카드 |
+| 호스트 | Paseo app에 등록된 daemon. `useHosts()`의 `serverId` 단위 |
+
+## 4. 플랫폼 근거 (API 검증 상태)
+
+`[T]` = 설치된 `@getpaseo/plugin@0.19.1` 타입 정의로 확인. `[D]` = 공개 문서에만 있음. `[R]` = 로컬 CLI로 실제 실행 확인. `[M]` = M0 스파이크로 앱에서 실측. `[?]` = 미검증.
+
+| 필요 기능 | API | 상태 |
+| --- | --- | --- |
+| 호스트 목록 + 상태 | `useHosts(): { serverId, label, status: idle\|connecting\|online\|offline\|error }[]` | [T] |
+| 호스트별 SDK | `getPaseoClient(serverId): PaseoApi` (online 호스트만) | [T] |
+| 전 호스트 agent 목록 | `useAgents(query)`, `Query.hosts?: string[]`, `where`, `orderBy`, `groupBy` | [T] |
+| 전 호스트 terminal 목록 | `useTerminals(query)` | [T] |
+| 워크스페이스 정보 | `useWorkspace(ref, selector)`, `useWorkspaces(query)` | [T] |
+| Agent 스냅샷 | `useAgent(ref, selector)`: `provider`, `status`, `title`, `model`, `requiresAttention`, `attentionReason`, `lastActivityAt`, `background`, `workspace` | [T] |
+| Terminal 스냅샷 | `useTerminal(ref, selector)`: `title`, `isScript`, `workspace`, `createdAt` 뿐 | [T] |
+| Agent 실시간 스트림 | `paseo.agents.ref(id).timeline.subscribe(handler)` → unsubscribe(`.ready`) | [T], [M] |
+| Agent 초기 꼬리 | `timeline.refetch({ direction: "tail", limit })` → `entries[].item` | [T], [M] |
+| Terminal 출력 | `terminals.ref(id).capture({ start, end, stripAnsi })` → `{ lines, totalLines }` | [T], [R] 약 0.12s (CLI 왕복 포함) |
+| Terminal 스트림 | **공개 API 없음.** `observeTerminal`은 내부 `DaemonClientCore`에만 있고 `PaseoApi.terminals`에 노출되지 않음 | [T] |
+| 워크스페이스 이동 | 스크린 props `navigation?.openWorkspace({ workspaceId, serverId })`, `openAgent(...)`. `navigation`은 optional. `focusHost`는 쓰지 않음(5.5) | [T], [M] |
+| 터미널 탭 포커스 | `PluginTerminalHandle.focus()` (`terminals.ref(TerminalRef)`) | [T], 동작 [?] |
+| 진입점 | `addScreen`, `addSidebarHeaderItem`(+`SidebarRow`, `openScreen`), `addCommandCenterItem` | [T] |
+| 미니 렌더 부품 | `StreamedText`, `Markdown`, `ProviderIcon`, `Icon`, `FlatList`, `ScrollView` (`/client/ui`) | [T] |
+| 축소 chat 컴포넌트 | `AgentChat` — 문서에는 있으나 0.19.1 패키지에 없음(10장 Q2) | [T] 없음 |
+
+**핵심 제약**
+
+1. **터미널은 "스트림"이 아니라 폴링이다.** 사용자가 체감하기에 스트리밍처럼 보이도록 짧은 주기로 `capture`한다(6.4).
+2. **플러그인은 한 호스트에만 설치하면 된다.** 원격 호스트에 설치하지 않아도 전 호스트 세션을 읽는다(10장 Q1 실측).
+
+## 5. UX
+
+### 5.1 진입
+
+- 사이드바 헤더 항목 "Grid" (`LayoutGrid` 아이콘) → `openScreen({ screenId: "grid" })`.
+- Command Center: "Open session grid" (global context).
+
+### 5.2 화면 구조
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ [All 12] [● MacBook 9] [● 회프 3] [○ office (offline)]   │  ← 호스트 탭 (토글)
+│ 상태: [Running 4] [Attention 2] [Idle 5] [Error 0] [Terminal 3] │  ← 상태 토글
+│ 정렬: 최근 활동 ▾                                          │
+├──────────────────────────────────────────────────────────┤
+│ ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌──────────┐│
+│ │◆ claude ●run│ │▣ Terminal 1│ │◆ codex idle│ │ ...      ││
+│ │proj/branch │ │proj/branch │ │proj/branch │ │          ││
+│ │──────────── │ │──────────── │ │──────────── │ │          ││
+│ │…마지막 메시지│ │$ npm test  │ │✓ 완료       │ │          ││
+│ │ 스트리밍 중▍│ │ PASS 12    │ │             │ │          ││
+│ └────────────┘ └────────────┘ └────────────┘ └──────────┘│
+└──────────────────────────────────────────────────────────┘
+```
+
+### 5.3 호스트 탭
+
+- 첫 탭 "All" + 호스트마다 탭 1개. 라벨 = `label`, 뱃지 = 해당 호스트 세션 수, 점 색 = `status`.
+- 동작: **단일 선택(라디오)**. 호스트 탭을 누르면 그 호스트 것만, "All"을 누르면 전부 보인다(2026-12-05 결정, 다중 토글에서 변경).
+- offline/error 호스트는 탭은 보이되 비활성(회색), 타일 없음.
+- 선택 상태는 M1에서 화면 로컬 상태다(화면을 다시 열면 초기화). params·설정 저장은 M4.
+- **Paseo 내장 host picker와의 관계**: 내장 picker는 "이 플러그인 화면을 어느 호스트의 번들로 돌릴지"를 고른다. 우리 탭은 "어느 호스트의 세션을 보여줄지"를 고른다. 둘은 별개이며, 화면은 내장 picker 값과 무관하게 모든 호스트를 보여준다(Q1 실측으로 확정).
+
+### 5.3a 상태 토글
+
+- 호스트 탭 아래 칩 줄. **단일 선택(라디오)**: "All" + Waiting/Running/Finished/Error, 누른 상태만 보인다(2026-12-05 결정). Idle은 라디오가 아니라 구분선 뒤 별도 on/off 토글 칩이다(아래 5.3c). 개수 뱃지는 선택한 호스트 기준. 선택된 칩은 그 상태 색으로 채운다.
+- 칩과 매핑 (한 세션은 한 칩에만 속하고, 위에서부터 먼저 맞는 칩이 우선). 그리드 정렬도 이 순서(단 Error가 Running 앞) → 같은 칩 안에서는 최근 활동순.
+
+| 칩 | 조건 |
+| --- | --- |
+| Waiting | 승인 대기: 호스트 agent 목록의 `pendingPermissions`가 1개 이상, 또는 `attentionReason === "permission"`. 입력이 필요한 카드 |
+| Error | `status === "error"` 또는 `attentionReason === "error"` |
+| Running | `status === "running"` 또는 `"initializing"` |
+| Finished | `requiresAttention` (턴이 끝났고 아직 안 열어 본 세션) |
+| Idle | 나머지 |
+| Terminal | 모든 terminal. 하위 옵션으로 스크립트(`isScript`) 포함 여부 |
+
+- 기본값: 전부 켜짐. `closed` agent와 `background` agent는 칩과 무관하게 항상 제외.
+- 전부 끄면 빈 상태 + "필터를 켜세요" 안내.
+- 선택 상태 저장은 호스트 탭과 같이 M4.
+
+### 5.3c 종류·세션·정렬·검색 (2026-12-05 추가)
+
+두 번째 줄 툴바. 모두 단일 선택이며 "All"이 기본.
+
+| 컨트롤 | 값 | 규칙 |
+| --- | --- | --- |
+| 검색 | 자유 입력 | 공백으로 나눈 단어가 모두 들어 있어야 일치(대소문자 무시). 대상: agent 제목·provider·모델·라벨·호스트, 터미널 이름·호스트, 그리고 워크스페이스의 프로젝트·이름·제목·브랜치·경로·라벨(워크스페이스가 맞으면 그 안의 세션 전부). **대화 내용은 검색하지 않는다**(서버 검색 필요, 후속 후보) |
+| 종류 | All / Chat / Terminal | 상태 칩 줄은 항상 보인다(2026-12-05 변경). Terminal이면 상태 칩이 터미널에 적용되고 개수도 터미널만 센다 |
+| 세션 | All / Main / Sub | Sub = `parentAgentId`가 있는 agent(서브에이전트, btw 등). 터미널은 Main 취급, Sub에서는 숨김 |
+| 정렬 | Status / Recent / Created / Name | 칩을 누를 때마다 순환. **Status는 채팅과 터미널을 함께** Waiting→Error→Running→Finished→Idle→상태 없는 터미널 순으로 정렬(같은 순위 안에서는 채팅 최근 활동순, 그 뒤 터미널 생성순). 터미널 상태는 훅 신호, 없으면 카드가 마지막으로 읽은 화면 추정(화면 밖으로 나가도 유지). 필터·개수에도 같은 기준을 쓴다. Recent/Created/Name에서는 터미널이 활동 시각이 없어 chat 뒤(2026-12-05 변경) |
+
+- **Idle 토글**: 라디오(All/Waiting/Running/Finished/Error)와 독립인 on/off 칩(구분선 뒤, 개수·회색 틴트 유지). 켜면 라디오 선택에 **추가로** Idle을 보이고, 끄면(기본) 숨긴다. 예: All+Idle 켬 = 5개 상태 전부, Waiting+Idle 켬 = Waiting과 Idle, Running+Idle 끔 = Running만. "All" 개수는 Waiting+Running+Finished+Error(+Idle 켰을 때 Idle). 켜기 상태는 `showIdle`로 저장(기본 false, 예전에 저장된 `status: "idle"`은 null로 복원). 사이드바 진입은 Idle 토글을 바꾸지 않는다(2026-12-05 변경).
+- 상태 칩(Waiting…Idle)은 chat에만 적용된다. 라디오로 상태를 하나 고르면 터미널은 숨긴다(Idle 토글은 터미널에 영향 없음). 상태 칩 개수는 호스트·세션·검색을 반영하고, 상태 선택 자체는 반영하지 않는다.
+- **Provider 필터**: 상태 칩 줄 끝에 All / provider별(아이콘 포함). provider가 2종 이상일 때만 보인다. 고르면 터미널은 숨긴다.
+- **Group**: None / Project / Host, 칩을 누를 때마다 순환. 그룹마다 제목·개수 헤더 행. 프로젝트 그룹 키는 `호스트/프로젝트`. Host 그룹일 때 카드의 호스트 라벨은 생략.
+- **대화 내용 검색**: 검색어 2글자 이상이면 0.4초 멈춘 뒤 선택 호스트의 후보 agent마다 `timeline.refetch(tail 200)`을 동시 6개씩 읽어 사용자·답변 텍스트를 매칭한다. agent별 30초 캐시. 검색 중에는 "Searching…" 표시. 200개보다 오래된 대화는 검색되지 않는다.
+- **선택 상태 저장**: 호스트·종류·세션·상태·Idle 토글·provider·정렬·그룹·밀도를 device 범위 settings(`grid-preferences`)에 0.5초 지연 저장, 다음에 열면 복원. 검색어는 저장하지 않는다. 저장된 호스트가 offline이면 All로 본다. device settings가 서버 등록 없이 동작하는지는 **미검증**이며, 실패하면 메모리 상태로만 동작한다.
+- 렌더링: 그룹 헤더를 넣기 위해 FlatList를 "행" 단위(행마다 열 수만큼 카드)로 바꿨다. 보이는 행의 카드만 구독·폴링한다.
+
+### 5.3b 정보 밀도 토글 (2026-12-05 추가)
+
+상태 칩 줄 오른쪽에 **Simple / Standard / Detailed**. better-paseo의 Agent steps 3단계와 같은 구분이다. 기본 Standard.
+
+| 단계 | 카드 높이 | 헤더 아래 | 뱃지 | 본문 |
+| --- | --- | --- | --- | --- |
+| Simple | 132 | 없음 | 없음 | 대화(사용자·답변) 마지막 2줄, 터미널 3줄 |
+| Standard | 212 | 프로젝트 / 브랜치 | 호스트, 모델 | 연속된 도구 호출·생각을 `⚙ N steps · 마지막 도구` 한 줄로 접음. 6줄, 터미널 8줄 |
+| Detailed | 280 | 프로젝트 / 브랜치 | + 모드, thinking, worktree, subagent, 백그라운드 작업 수, agent 라벨, 마지막 활동 시각 | 도구 호출을 한 줄씩 상태 표시(`…` `✓` `✗`)와 함께. 9줄, 터미널 10줄 |
+
+터미널 Detailed 뱃지: script, worktree, 열린 시각.
+
+### 5.4 타일
+
+**카드 모양 (2026-12-05 변경, better-paseo Tasks 카드 참고)**: 위에서부터 `프로젝트 › 워크스페이스` 경로 줄(+All일 때 호스트) → 상태 링 + 2줄 제목 → pill 줄(provider 아이콘·모델·thinking, 브랜치, Detailed는 모드·worktree·subagent·백그라운드·라벨) → Waiting이면 `── Awaiting approval · 20m ──` 구분선 배너와 `도구 · 명령/경로` → 본문 미리보기 → `🕒 14:50  ⧗ 20m 28s`(마지막 활동 시각, 실행 중 턴 경과). 상태 링: Waiting 주황 빈 링, Running 강조색 채움, Finished 초록 채움, Error 빨강, Idle 회색. Waiting·Error 카드는 테두리와 옅은 배경도 상태 색. 제목 오른쪽에 상태 색 배지(Waiting/Running/…). 모델 pill은 provider 브랜드 색(Claude #D97757, Codex #10A37F), 브랜치 pill은 강조색으로 tint. 터미널은 보라(#A78BFA). Allow/Deny 버튼은 넣지 않았다(읽기 전용 원칙, 2장 비목표).
+
+이하 원래 설계(본문 규칙은 유지):
+
+공통 헤더 (1~2줄):
+
+- 아이콘: agent는 `ProviderIcon(provider)`, terminal은 `SquareTerminal`.
+- 제목: agent `title ?? provider`, terminal `title`.
+- 부제: `projectDisplayName / branch` (워크스페이스 스냅샷).
+- 상태 칩: `running`(초록 펄스) / `idle` / `initializing` / `error`(빨강). `requiresAttention`이면 테두리 강조 + `attentionReason`(permission·finished·error) 표기.
+- 우상단: 호스트 라벨(호스트 2개 이상일 때만).
+
+본문 (고정 높이, 기본 약 8~10줄):
+
+- **Agent 타일**: 최근 타임라인 아이템 몇 개를 압축 렌더.
+  - `assistant_message` → 마지막 N줄 텍스트, 스트리밍 중이면 `StreamedText`.
+  - `user_message` → 한 줄, 흐린 색.
+  - 도구 호출(`tool_call` 아이템, 호출 ID로 덮어쓰기) → `▸ toolName target` 한 줄.
+  - `reasoning` → "생각 중…" 한 줄. `permission_requested` → 경고색 한 줄.
+- **Terminal 타일**: `capture` 마지막 N줄, monospace, `stripAnsi: true`. 줄 끝은 잘라서(ellipsis) 표시.
+
+크기·배치:
+
+- 열 수 = 화면 폭 / 타일 최소폭(약 280px). `layout.compact`이면 1열.
+- 정렬 기본값: `requiresAttention` 우선 → `lastActivityAt` 내림차순. terminal은 활동 시각이 없어 `createdAt` 기준(7.2).
+
+### 5.4a Idle 카드 액션 (2026-12-05 추가)
+
+- Idle 채팅 카드(Standard·Detailed) 오른쪽 아래에 **Archive**, **Delete** 버튼. 누르면 확인 창(Paseo `Modal`)을 띄우고 확인해야 실행한다. 결과는 토스트.
+- Archive: `getPaseoClient(host).agents.ref(id).archive()`. 모든 호스트.
+- Delete: SDK `PaseoApi`에 삭제가 없어(`deleteAgent`는 내부 `DaemonClientCore`에만 있음) 플러그인 서버 RPC `agent.delete`가 `paseo agent delete <UUID> --json`을 실행한다. 서버는 플러그인 호스트에서만 돌므로 **로컬 호스트 agent에만 Delete를 보인다**. 안전장치: 입력은 전체 UUID만(접두사 매칭 방지), 실행 직전 서버가 상태를 다시 읽어 `idle`이 아니면 거부(CLI delete는 실행 중이면 중단 후 삭제하기 때문). CLI 경로는 `PASEO_HOOK_CLI` → `paseo` → `~/.local/bin/paseo` 순.
+- 서버 코드가 생겨 `@types/node` 추가, tsconfig `types`에 `node` 포함.
+- **원격 삭제는 하지 않는다**(2026-12-05 결정): 원격 데몬 CLI 접속은 비밀번호가 필요(`AUTH_REQUIRED`)하고 비밀번호를 플러그인에 저장하지 않기로 함. 원격 agent는 Archive만.
+- **터미널 Close**(같은 날 추가): 터미널 카드(Standard·Detailed) 오른쪽 아래 Close 버튼 → 확인 창 → `terminals.ref(id).kill()`. 로컬·원격 모두. 세 액션 모두 같은 확인 창 컴포넌트(`ConfirmAction`)를 쓴다.
+
+### 5.4b Provider 서브에이전트 (2026-12-05 추가)
+
+- Claude Code의 Task 서브에이전트처럼 provider가 한 Paseo agent 안에서 돌리는 서브에이전트(다른 보드의 "In session")는 Paseo agent가 아니라 그리드에 카드로 나오지 않는다. 결정: **부모 카드에 반영**한다(별도 카드는 하지 않음).
+- 출처: `observeEvents(["agent.provider_subagents.update"])` 푸시 이벤트(upsert: id·부모·제목·상태 running/completed/failed/canceled, timeline: 서브에이전트 출력, remove). 호스트당 1구독을 그리드·사이드바가 공유. 목록 API(`listProviderSubagents`)는 SDK 내부 전용이라, 구독 이전에 시작된 서브에이전트는 다음 upsert나 출력 이벤트가 와야 보인다(출력이 오면 제목 없이 running으로 기록).
+- 반영: 실행 중 서브에이전트가 있으면 부모를 **Running**으로 분류(Waiting·Error가 우선), 카드에 `N subagents` pill. 상태 칩·정렬·사이드바 Running 개수에 자동 반영.
+
+### 5.4c 상태 애니메이션 (2026-12-05 추가)
+
+- Running 링: 옅은 링 위로 호(arc)가 1.4초 주기로 회전. Waiting 링: 1.8초 주기로 투명도 펄스. 카드·사이드바 공통(`StatusRing motion`).
+- 성능: 동작별 `Animated.Value` 하나를 플러그인 전체가 공유(링이 몇 개든 루프 2개), 쓰는 링이 없으면 정지, 네이티브에서는 native driver. 시스템 "동작 줄이기"가 켜져 있으면 재생하지 않는다. 카드 등장 효과 같은 장식 애니메이션은 넣지 않는다.
+- 마우스 오버(웹·데스크톱): 테두리를 강조색 55%로, 배경을 surface2로. Waiting·Error 카드는 상태 색 배경을 6%→12%로. 누르는 동안은 강조색 12% 배경.
+
+### 5.5 클릭
+
+- 기본: `navigation.openWorkspace({ workspaceId, serverId: hostId })`.
+- **`focusHost`는 넘기지 않는다.** 이 옵션은 사이드바를 목적지 호스트 하나로 좁히고 프로젝트·라벨 필터를 지운다. M0에서 클릭 후 사이드바의 다른 호스트가 꺼지는 문제로 확인됨(2026-12-05).
+- agent 타일: 가능하면 `navigation.openAgent(...)`로 해당 agent 탭까지 연다(사용자 요구는 "워크스페이스 이동", agent 탭까지 여는 것은 그 상위 호환).
+- terminal 타일: `openWorkspace` 후 `terminals.ref(ref).focus()` 시도. 실패해도 워크스페이스 이동은 유지.
+- `navigation`이 없는 구버전 app이면 클릭 affordance를 숨긴다.
+
+### 5.6 빈 상태 / 오류
+
+- 세션 0개: "실행 중인 세션이 없습니다".
+- 호스트 offline: 해당 탭 회색 + 툴팁 "offline".
+- 타일 단위 오류(구독 실패, capture 실패): 본문에 한 줄 오류, 다음 주기에 자동 재시도.
+
+## 6. 데이터 흐름
+
+### 6.1 목록 (전 호스트)
+
+```ts
+const agents = useAgents({
+  hosts: selectedHostIds,
+  where: (a) => !a.background && a.status !== "closed",
+  orderBy: attentionThenRecent,
+});
+const terminals = useTerminals({ hosts: selectedHostIds });
+```
+
+app 스토어 기반이라 별도 RPC·폴링이 필요 없다. 반환값은 `AgentRef`/`TerminalRef`이며 `hostId`를 포함한다.
+
+### 6.2 "실행 중" 포함 규칙 (가정)
+
+- Agent: `status ∈ { initializing, running, idle, error }` 이고 `background === false`. `closed`는 제외. 어떤 상태를 보일지는 5.3a 상태 토글로 사용자가 고른다(결정 2026-12-05).
+- Terminal: 목록에 있는 모든 terminal. `isScript === true`(워크스페이스 스크립트)는 기본 포함, 필터로 끌 수 있다.
+
+### 6.2a 승인 대기 데이터
+
+플러그인 client store 스냅샷(`useAgent`)에는 `pendingPermissions`가 없다. 그리드가 열려 있고 앱이 활성일 때만, 선택한 호스트마다 `getPaseoClient(host).agents.list({ filter: { statuses }, page: { limit: 200 } })`를 **2초 간격**으로 읽어 `pendingPermissions`, `activeTurn.startedAt`, `attentionTimestamp`를 얻는다. 화면을 닫으면 멈춘다.
+
+- **`page.limit` 최대값은 200**이다. 500을 넘기면 데몬이 Zod 오류(`too_big`)로 거절한다. 초기 구현이 이 오류를 조용히 삼켜 Waiting이 전혀 잡히지 않았다(2026-12-05 수정). 200개 단위로 `nextCursor`를 따라 최대 5페이지(1,000개)까지 읽는다.
+- Waiting 동작 실측 확인(2026-12-05): 승인 대기 중인 로컬 agent 2개가 목록 조회에 잡히고, 그리드 카드 Waiting·사이드바 주황 개수 모두 표시됨(사용자 확인). 진단용 임시 RPC는 제거했다.
+
+### 6.2b 사이드바 항목 (2026-12-05 추가)
+
+사이드바 "Session grid" 행 오른쪽에 better-paseo Tasks 행처럼 상태별 개수: Waiting(주황 빈 링), Running(파랑 채운 링), Finished(초록 점). 0이면 숨긴다. 개수를 누르면 `openScreen({ screenId: "grid", params: { status, at } })`로(`at`은 누를 때마다 바뀌어 같은 개수를 다시 눌러도 필터가 재적용됨) 그 상태만 필터된 그리드가 열린다. Running·Finished는 store 데이터라 즉시 반영된다. Waiting은 그리드와 **공유하는 단일 조회기**가 **2초 간격**으로 호스트마다 목록을 1회 읽어 반영한다(그리드·사이드바가 같이 떠 있어도 호스트당 2초에 1회, 앱이 백그라운드거나 구독자가 없으면 정지). 2026-12-05 better-paseo 대비 느리다는 피드백으로 10초에서 변경.
+
+### 6.3 Agent 라이브 업데이트
+
+- 타일이 **화면에 보일 때만** `getPaseoClient(hostId).agents.ref(id).timeline.subscribe(...)`.
+- 마운트 시 `timeline.refetch({ direction: "tail", limit: 20 })`로 꼬리를 채우고, 이후 이벤트를 누적. 타일은 최근 약 20개만 보관.
+- 재연결 후 `subscription_restored`를 받으면 마지막 cursor 이후를 `refetch({ direction: "after", cursor })`로 보충(문서상 live-only라서).
+- 화면 밖으로 나가면 `unsubscribe()`. 헤더(상태·제목)는 `useAgent` 스냅샷이라 구독 없이도 갱신된다.
+
+### 6.4 Terminal 라이브 업데이트 (폴링)
+
+- 보이는 terminal 타일만 `capture({ start: -N, stripAnsi: true })` 폴링.
+- 주기: 기본 **1000ms**, 앱이 백그라운드이거나 그리드 화면이 비활성이면 정지.
+- 동시 요청 제한: 호스트당 in-flight 1개씩 순차(큐). 응답이 늦으면 다음 주기를 건너뛴다.
+- 결과 `lines`가 직전과 같으면 리렌더하지 않는다.
+- 주기는 설정으로 500~5000ms 조정.
+
+### 6.5 성능 예산 (목표치, 미측정)
+
+- 보이는 타일 최대 약 24개 가정. agent 구독 ≤ 24, terminal capture ≤ 24 req/s (1s 주기).
+- 화면 밖 타일은 구독·폴링 0. `FlatList` 가상화(`/client/ui`의 `FlatList`)로 보이는 범위만 마운트.
+- 스트리밍 텍스트 렌더는 타일당 100ms 단위로 throttle.
+
+## 7. 알려진 한계와 결정
+
+### 7.1 터미널은 폴링
+
+공개 스트림 API가 없어 1s 주기 snapshot이다. 키 입력 단위의 부드러운 스트림은 아니다. 향후 Paseo가 `terminals.ref().observe` 같은 API를 공개하면 교체한다(어댑터 1곳으로 격리).
+
+### 7.2 터미널 활동 시각 없음
+
+`PluginTerminalSnapshot`에 `lastActivityAt`이 없다. 정렬에는 클라이언트가 관측한 "마지막으로 capture 내용이 바뀐 시각"을 쓰고, 처음엔 `createdAt`으로 대체한다.
+
+### 7.3 터미널 속 Claude/Codex
+
+요구사항("터미널에서 연 Claude·Codex도 보인다")은 **모든 terminal을 타일로 보여주는 것으로 충족**된다. 어떤 CLI가 돌고 있는지는 스냅샷에 정보가 없다(`title`, `isScript`만 있음). v1은 판별하지 않는다. v2 후보로 capture 내용 휴리스틱(배너·프롬프트 문자열)으로 provider 아이콘을 붙이는 것을 둔다. 휴리스틱이라 오판 가능.
+
+### 7.3a 터미널 속 agent 상태 — 조사 결과 (2026-12-05)
+
+- Paseo 데몬은 터미널마다 `activity { state: idle|working|attention, attentionReason: finished|needs_input, changedAt }`를 추적한다. 출처는 **agent 훅**: 데몬이 Claude Code(`~/.claude/settings.json`), Codex(`~/.codex/hooks.json`), OpenCode 설정에 `paseo hooks <agent> <event>` 훅을 설치하고, Paseo 터미널(`PASEO_TERMINAL_ID` 환경변수가 있는 셸)에서 그 CLI가 돌 때만 보고한다. Claude 이벤트: SessionStart·UserPromptSubmit·PreToolUse·PostToolUse·Stop·StopFailure·SessionEnd·Notification(유휴 프롬프트면 needs-input).
+- **전제**: 데몬 설정 `enableTerminalAgentHooks`(기본 false). 켜면 데몬이 위 설정 파일들을 직접 고친다(끄면 자기 훅만 제거). 이 데몬은 현재 **꺼져 있음** → 지금은 터미널 activity가 전혀 없다.
+- 플러그인에서 읽는 길:
+  - `getPaseoClient(host).observeEvents(["terminal_attention_required"])` → `{ terminalId, reason: finished|needs_input, title, body }`. 구독 ID가 붙는 소유형 구독이라 앱 자체 구독과 공존한다(SDK 내부 background work도 같은 방식). **실수신은 미검증**(훅이 꺼져 있어 이벤트가 없음).
+  - `working` 상태는 **읽을 수 없다**: SDK `terminals.list()`가 `activity`를 버리고(`parseTerminal`이 id·workspaceId·cwd·name만 반환), 플러그인 store 스냅샷에도 없다. Running 표시는 이벤트 이후 출력 변화나 화면 텍스트로 추정해야 한다.
+- **구현·검증 (2026-12-05)**: 로컬 데몬 `daemon.enableTerminalAgentHooks: true`(config.json + `paseo reload`, `appliedPaths`로 확인) → `~/.claude/settings.json`, `~/.codex/hooks.json`에 훅 설치 확인. 플러그인은 호스트마다 `observeEvents(["terminal_attention_required"])`를 공유 구독(사이드바가 항상 구독해 그리드가 닫혀 있어도 이벤트 보존)하고, 터미널 카드에 Waiting(needs_input, 주황 테두리) / Finished(finished) 배지를 붙인다. 테스트 터미널에서 `UserPromptSubmit` → `Notification{notification_type:"idle_prompt"}` 훅을 발생시켜 카드가 Waiting으로 바뀌는 것을 사용자가 확인.
+- 해제 규칙 두 가지:
+  1. **열람**: 이벤트 이후 그 터미널 탭이 워크스페이스에서 포커스되면 해제(`client.workspaceLayout(workspaceId).subscribe` → `focusedTabId`의 탭 params에 terminalId 포함). 채팅의 "열어 보면 Finished 해제"와 같은 의미. 레이아웃 API가 플러그인 호스트의 워크스페이스만 다루므로 **로컬 터미널만** 해당.
+  2. **출력 재개**: 이벤트 1.5초 뒤 화면 출력이 바뀌면(보이는 카드만 폴링) 다시 일하는 것으로 보고 해제. 원격 터미널은 이 규칙만 적용.
+- 2026-12-05 실측: 테스트 터미널에서 `UserPromptSubmit` → `Stop` 훅 → 카드 Finished(초록) 표시, 카드를 눌러 터미널을 연 뒤 돌아오니 해제됨(사용자 확인).
+- 한계: 데몬 규칙상 Claude `Notification`은 `idle_prompt`만 입력 대기다. **도구 승인 프롬프트(`permission_prompt`)는 입력 대기로 잡히지 않는다.** 이벤트는 구독 이전 것을 받을 수 없어 앱 시작 전 상태는 모른다. **개수·필터 반영(2026-12-05 결정·검증)**: 훅으로 받은 터미널 Waiting·Finished는 상태 칩 개수와 사이드바 개수에 더하고, 그 상태 칩을 고르면 해당 터미널 카드도 보인다. 화면 텍스트 추정도 개수·필터·정렬에 쓴다(같은 날 결정 변경). 추정값은 카드가 한 번 읽으면 화면 밖으로 나가도 유지되므로 스크롤로 개수가 흔들리지 않는다. 한 번도 그리드에 보인 적 없는 터미널은 추정값이 없고, 사이드바 개수도 그리드가 읽은 추정값만 안다. 상태 칩 "All" 개수 = 채팅(Idle 토글 반영) + 필터를 통과한 터미널 전체. 테스트 터미널로 사이드바·칩 개수 증가와 Waiting 필터 표시를 사용자 확인.
+- 원격 호스트: 플러그인 설정 화면(Settings > Plugins > Session grid)의 호스트별 스위치가 `config.patch({ enableTerminalAgentHooks })`를 보낸다. 2026-12-05 원격(chad_RnD의 MacBook Pro)에서 스위치를 켜고, 설정 화면을 다시 열었을 때 원격 `config.get`이 ON을 반환함(사용자 확인). 원격 머신의 Claude/Codex 설정 파일에 훅이 실제로 설치됐는지와 원격 터미널 이벤트 수신은 미검증.
+- **화면 텍스트 보완 (2026-12-05)**: 원격 터미널 실측에서 Claude의 선택지 질문 화면(`Enter to select · ↑/↓ to navigate · Esc to cancel`)이 훅으로 잡히지 않음(사용자 스크린샷). 훅 신호가 없을 때 보이는 터미널의 마지막 8줄에서 `Enter to select…Esc to cancel`·`Do you want to proceed/make this edit/create/allow`이면 Waiting, `esc to interrupt`면 Running으로 추정한다(`client/terminal-screen-state.ts`). Claude Code 영어 UI 문구에 의존하며, 문구가 바뀌면 추정이 꺼질 뿐 오판하지는 않도록 패턴을 좁게 뒀다. 화면 밖 카드는 읽지 않으므로 추정이 없다. 터미널은 밀도와 무관하게 보이면 폴링한다.
+- 카드 표시 변경(같은 날): 프로젝트명은 프로젝트별 고유 색(12색 팔레트를 처음 본 순서대로 배정, 12개까지 겹치지 않음, 표시 이름 기준이라 같은 저장소는 호스트가 달라도 같은 색), 호스트명은 카드 오른쪽 아래.
+- **agent 터미널 표시 (2026-12-05)**: 훅 신호가 한 번 왔거나 화면에 Claude Code 문구(`shift+tab to cycle`, `esc to interrupt`, `? for shortcuts`, `Enter to select…Esc to cancel`)가 보이면 그 터미널을 agent 터미널로 기억(앱 세션 동안 유지)하고, 오른쪽 위 종류 아이콘을 Claude 색 `Bot` 아이콘으로(로고는 어색하다는 피드백으로 교체), `Claude · terminal` pill(Claude 색)을 붙인다. 일반 터미널은 터미널 아이콘. Codex 등 다른 CLI의 화면 문구는 아직 판정하지 않는다(훅 신호가 오면 agent 터미널로는 표시되지만 로고는 Claude). 긴 셸 프롬프트 제목이 아이콘을 밀어내던 문제는 제목 `minWidth: 0`으로 수정.
+- 대안(훅 없이): 서버 플러그인이 `~/.claude/projects/<cwd>/*.jsonl` 세션 기록을 읽는 방법. 승인 대기와 도구 실행 중을 구분하기 어려워 훅보다 열등.
+
+### 7.4 원격 호스트 지연
+
+원격 호스트의 timeline·capture는 1-hop 라우팅된다. M0 실측 원격 capture 7~9ms라 v1은 로컬과 같은 주기를 쓴다. 느린 원격(VPN 등)이 생기면 응답 시간 기반 백오프를 추가한다.
+
+## 8. 플러그인 구성
+
+```
+paseo-grid-view/
+  paseo-plugin.json        id: "grid-view", requirements.paseo: ">=0.19.1"
+  OVERVIEW.md
+  index.client.tsx         addScreen("grid") + addSidebarHeaderItem + addCommandCenterItem
+  client/
+    grid-screen.tsx        호스트 탭 + 필터 + FlatList
+    host-tabs.tsx
+    agent-tile.tsx         timeline 구독 + 미니 렌더
+    terminal-tile.tsx      capture 폴링
+    use-visible.ts         뷰포트 가시성 → 구독 on/off
+    use-terminal-tail.ts   폴링 어댑터 (7.1 교체 지점)
+    use-agent-tail.ts      구독 + 재연결 보충
+  shared/
+    settings.ts            defineSettings: 폴링 주기, idle 포함, 스크립트 포함
+```
+
+- server entry 없음(v1). 설정은 `useSettings` + `addSettingsScreen`.
+- 크로스플랫폼 규칙 준수: React Native 원시 컴포넌트만, 색은 `theme.colors`, DOM 금지.
+
+## 9. 마일스톤
+
+| 단계 | 산출물 | 완료 기준 |
+| --- | --- | --- |
+| M0 스파이크 ✅ | 10장 Q1~Q3 검증 (2026-12-05) | Q1·Q2 확정, Q3 부분 확인 |
+| M1 그리드 🔶 | 호스트 탭 + 상태 칩 + 밀도 토글 + 라이브 타일(보이는 것만 구독·폴링, 앱 백그라운드 시 정지) + 클릭 이동. M2·M3의 라이브 부분을 앞당겨 포함 | 코드·타입체크·설치 완료, 화면 확인 대기 |
+| M2 Agent 라이브 | 타임라인 미니 렌더 + 가시 타일만 구독 | 실행 중 agent 텍스트가 타일에 흐름 |
+| M3 Terminal 라이브 | capture 폴링 + 변경 시에만 렌더 | `claude` CLI를 연 터미널 출력이 1s 내 반영 |
+| M4 다듬기 | 설정 화면, 정렬·필터, 빈/오류 상태, 다크 테마·compact 점검 | 체크리스트 통과 |
+
+## 10. 열린 질문 → M0 결과 (2026-12-05 실측)
+
+측정 환경: app·daemon 0.19.1, 호스트 2개(로컬 "hslee’s MacBook Pro", 원격 "chad_RnD의 MacBook Pro"), 플러그인은 **로컬 daemon에만 설치**. 진단은 `client/spike/`, 결과는 `paseo plugin logs grid-view`의 `[spike]` 줄.
+
+- **Q1. 원격 호스트 접근 → 됨.** 플러그인을 원격에 설치하지 않아도 동작한다.
+  - `useHosts()` 2개 모두 online. `useAgents()` 로컬 15 / 원격 19, `useTerminals()` 로컬 2 / 원격 3. 한 번 호출로 전 호스트가 나온다.
+  - `getPaseoClient(원격)` 정상. 원격 `timeline.refetch(tail 8)` 13~21ms, `terminals.list` 8~12ms, `capture(-8)` 7~9ms. 로컬은 0~2ms.
+  - `usePaseo().agents.ref(AgentRef)`도 ref의 `hostId`로 자동 라우팅된다(원격 11~13ms).
+  - `timeline.subscribe` 성립: 로컬 ready 0ms, 원격 ready 7~8ms. 실행 중인 로컬 agent 1개에서 15초 동안 이벤트 20개(`tool_call` 다수, `reasoning`, `assistant_message` 조각 106자). **원격 running agent의 이벤트 수신은 미검증**(측정 시점에 원격 running agent 없음).
+- **Q2. AgentChat → 사용 불가.** 0.19.1 `@getpaseo/plugin`에 `AgentChat` export가 없다. 타일은 직접 만든 미니 렌더러로 간다(5.4).
+- **Q3. terminal focus → 부분 확인.** 원격 터미널 타일 클릭 시 `openWorkspace` + `terminals.ref(ref).focus()`가 예외 없이 실행됨. 실제로 해당 터미널 탭이 열렸는지는 화면 확인 필요.
+- ~~Q4~~ 결정됨: 상태별 토글(5.3a).
+
+**구현에 반영한 관찰** (타입 정의 + Paseo 앱 번들 reducer 근거)
+
+- `tool_call`은 `callId`와 `status`(running/completed/failed/canceled)를 가진다. Paseo 앱 reducer도 `turnId`+`callId`로 같은 호출을 찾아 갱신한다. 플러그인은 `callId` 기준으로 덮어쓴다.
+- `assistant_message`·`reasoning`은 **조각(delta)** 이다. Paseo 앱 번들의 타임라인 reducer가 같은 `messageId`(reasoning은 같은 turn)의 마지막 항목 뒤에 `text`를 이어붙인다(0.19.1 app-dist에서 확인). 플러그인도 같은 규칙을 쓴다.
+
+## 11. 검증 계획
+
+- `npm run typecheck`, `paseo plugin reload grid-view`, `paseo plugin ls`에서 `running`.
+- 로컬 + 원격 호스트 2개 환경에서: 탭 토글, 세션 수 뱃지, 타일 클릭 이동.
+- agent 1개에 프롬프트를 보내 타일에서 스트리밍 확인. 터미널에서 `claude` 실행 후 타일 반영 확인.
+- 넓은 창 / compact 창, 라이트 / 다크 테마.
+- 클라이언트 감사: `rg -n "document\.|window\.|localStorage|navigator\.|<[a-z]+[ >]|className=|onClick=" client/` 결과 0건.
