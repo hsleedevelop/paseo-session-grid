@@ -1,7 +1,7 @@
 {
   "name": "grid-view",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
@@ -12,7 +12,8 @@
     "index.server.tsx",
     "client/",
     "server/",
-    "shared/"
+    "shared/",
+    "assets/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit"
@@ -27,5 +28,9 @@
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   },
-  "description": "Every open Paseo session on every host as one live grid, with status filters, search and terminal agent status."
+  "description": "Every open Paseo session on every host as one live grid, with status filters, search and terminal agent status.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hsleedevelop/paseo-session-grid.git"
+  }
 }
