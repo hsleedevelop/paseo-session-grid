@@ -74,6 +74,7 @@ export function agentStatusFilter(agent: PluginAgentSnapshot, live: AgentLiveMap
   // An agent waiting on its provider subagents is still working, as other Paseo boards show it.
   const subagents = active?.subagents.length ?? 0;
   if (agent.status === "running" || agent.status === "initializing" || subagents > 0) return "running";
+  if (agent.status === "idle" && active?.awaitingReplySince) return "waiting";
   if (agent.requiresAttention) return "finished";
   return agent.status === "closed" ? "closed" : "idle";
 }

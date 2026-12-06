@@ -1,5 +1,6 @@
 import { getPaseoClient } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
+import { latestGenUiReply } from "./genui-reply";
 import { toolTarget } from "./tool-detail";
 import { runningSubagents, useProviderSubagents, type ProviderSubagent } from "./use-provider-subagents";
 
@@ -14,6 +15,7 @@ export interface AgentLive {
   pending: readonly PendingPermission[];
   turnStartedAt: string | null;
   attentionSince: string | null;
+  awaitingReplySince: string | null;
   /** Provider subagents running inside this agent, from push events. */
   subagents: readonly ProviderSubagent[];
 }
@@ -40,6 +42,19 @@ async function listOpenAgents(hostId: string) {
 export const liveKey = (hostId: string, agentId: string) => `${hostId}/${agentId}`;
 
 const POLL_MS = 2_000;
+const REPLY_CHECKS_PER_HOST = 4;
+const REPLY_RETRY_MS = 30_000;
+type ListedAgent = Awaited<ReturnType<typeof listOpenAgents>>[number]["agent"];
+
+interface ReplyCheck {
+  updatedAt: string;
+  lastUserMessageAt: string | null;
+  since: string | null;
+  retryAt: number;
+}
+
+const replyChecks = new Map<string, Map<string, ReplyCheck>>();
+const scanningHosts = new Set<string>();
 
 /*
  * One poller for the whole plugin instance. The sidebar and the grid both read pending approvals,
@@ -54,7 +69,7 @@ const byHost = new Map<string, ReadonlyMap<string, AgentLive>>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let inFlight = false;
 
-function toLive(agent: Awaited<ReturnType<typeof listOpenAgents>>[number]["agent"]): AgentLive {
+function toLive(agent: ListedAgent, awaitingReplySince: string | null): AgentLive {
   return {
     pending: agent.pendingPermissions.map((request) => ({
       id: request.id,
@@ -62,9 +77,61 @@ function toLive(agent: Awaited<ReturnType<typeof listOpenAgents>>[number]["agent
       target: request.detail ? toolTarget(request.detail) : (request.description ?? null),
     })),
     turnStartedAt: agent.activeTurn?.startedAt ?? null,
-    attentionSince: agent.attentionTimestamp ?? null,
+    attentionSince: awaitingReplySince ?? agent.attentionTimestamp ?? null,
+    awaitingReplySince,
     subagents: [],
   };
+}
+
+function updateHostAgents(hostId: string, entries: Awaited<ReturnType<typeof listOpenAgents>>): void {
+  const previous = replyChecks.get(hostId);
+  const checks = new Map<string, ReplyCheck>();
+  const live = new Map<string, AgentLive>();
+  const candidates: { agent: ListedAgent; check: ReplyCheck }[] = [];
+  const now = Date.now();
+
+  for (const { agent } of entries) {
+    let awaitingReplySince: string | null = null;
+    if (
+      agent.status === "idle" && !agent.activeTurn && !agent.background && !agent.internal &&
+      agent.pendingPermissions.length === 0 && agent.attentionReason !== "permission" && agent.attentionReason !== "error"
+    ) {
+      const cached = previous?.get(agent.id);
+      const samePrompt = cached?.lastUserMessageAt === agent.lastUserMessageAt;
+      const check = cached && samePrompt && cached.updatedAt === agent.updatedAt ? cached : {
+        updatedAt: agent.updatedAt,
+        lastUserMessageAt: agent.lastUserMessageAt,
+        since: samePrompt ? cached?.since ?? null : null,
+        retryAt: 0,
+      };
+      checks.set(agent.id, check);
+      if (check.retryAt <= now) candidates.push({ agent, check });
+      awaitingReplySince = check.since;
+    }
+    live.set(liveKey(hostId, agent.id), toLive(agent, awaitingReplySince));
+  }
+
+  replyChecks.set(hostId, checks);
+  byHost.set(hostId, live);
+  if (candidates.length === 0 || scanningHosts.has(hostId)) return;
+
+  // Check new turns first. Timeline reads run independently of approval polling.
+  candidates.sort((left, right) => right.agent.updatedAt.localeCompare(left.agent.updatedAt));
+  scanningHosts.add(hostId);
+  const agents = getPaseoClient(hostId).agents;
+  void Promise.all(candidates.slice(0, REPLY_CHECKS_PER_HOST).map(async ({ agent, check }) => {
+    try {
+      const page = await agents.ref(agent.id).timeline.refetch({
+        direction: "tail", limit: 24, wholeTurns: true, projection: "projected",
+      });
+      if (page.error) throw new Error(page.error);
+      if (page.agent && (page.agent.status !== "idle" || page.agent.lastUserMessageAt !== agent.lastUserMessageAt)) return;
+      check.since = latestGenUiReply(page.entries);
+      check.retryAt = Infinity;
+    } catch {
+      check.retryAt = Date.now() + REPLY_RETRY_MS;
+    }
+  })).finally(() => scanningHosts.delete(hostId));
 }
 
 async function pollAll(): Promise<void> {
@@ -76,7 +143,7 @@ async function pollAll(): Promise<void> {
       [...hosts].map(async (hostId) => {
         try {
           const entries = await listOpenAgents(hostId);
-          byHost.set(hostId, new Map(entries.map(({ agent }) => [liveKey(hostId, agent.id), toLive(agent)])));
+          updateHostAgents(hostId, entries);
         } catch {
           // An unreachable host keeps no live data; its tiles fall back to the store snapshot.
           byHost.delete(hostId);

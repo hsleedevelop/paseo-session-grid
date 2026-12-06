@@ -99,7 +99,7 @@ Paseo에 연결된 모든 호스트의 **실행 중 세션(agent + terminal)** �
 
 | 칩 | 조건 |
 | --- | --- |
-| Waiting | 승인 대기: 호스트 agent 목록의 `pendingPermissions`가 1개 이상, 또는 `attentionReason === "permission"`. 입력이 필요한 카드 |
+| Waiting | 승인 대기(`pendingPermissions`가 1개 이상 또는 `attentionReason === "permission"`) 또는 Generative UI 답변 대기(종료한 최신 턴의 답변 버튼이나 제출 폼). |
 | Error | `status === "error"` 또는 `attentionReason === "error"` |
 | Running | `status === "running"` 또는 `"initializing"` |
 | Finished | `requiresAttention` (턴이 끝났고 아직 안 열어 본 세션) |
@@ -227,6 +227,8 @@ app 스토어 기반이라 별도 RPC·폴링이 필요 없다. 반환값은 `Ag
 ### 6.2a 승인 대기 데이터
 
 플러그인 client store 스냅샷(`useAgent`)에는 `pendingPermissions`가 없다. 그리드가 열려 있고 앱이 활성일 때만, 선택한 호스트마다 `getPaseoClient(host).agents.list({ filter: { statuses }, page: { limit: 200 } })`를 **2초 간격**으로 읽어 `pendingPermissions`, `activeTurn.startedAt`, `attentionTimestamp`를 얻는다. 화면을 닫으면 멈춘다.
+
+- Generative UI 답변 대기를 확인하기 위해 idle 세션의 최신 타임라인을 호스트당 한 번에 최대 4개씩 읽고, 세션 갱신 시각과 마지막 사용자 메시지 시각으로 결과를 캐시한다. `ui` 블록 또는 `render_ui` 카드에서 답변을 보내는 `Button`, `Form`, `Plan`, `Decision`을 감지한다. 사용자가 새 메시지를 보내면 이전 턴의 카드는 Waiting에서 빠진다.
 
 - **`page.limit` 최대값은 200**이다. 500을 넘기면 데몬이 Zod 오류(`too_big`)로 거절한다. 초기 구현이 이 오류를 조용히 삼켜 Waiting이 전혀 잡히지 않았다(2026-12-05 수정). 200개 단위로 `nextCursor`를 따라 최대 5페이지(1,000개)까지 읽는다.
 - Waiting 동작 실측 확인(2026-12-05): 승인 대기 중인 로컬 agent 2개가 목록 조회에 잡히고, 그리드 카드 Waiting·사이드바 주황 개수 모두 표시됨(사용자 확인). 진단용 임시 RPC는 제거했다.

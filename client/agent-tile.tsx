@@ -111,9 +111,10 @@ export function AgentTile(props: {
   const pending = live?.pending ?? [];
   let banner: Banner | null = null;
   if (filter === "waiting") {
+    const needsReply = Boolean(live?.awaitingReplySince) && pending.length === 0 && snapshot.attentionReason !== "permission";
     const since = elapsed(live?.attentionSince ?? null, props.now);
     banner = {
-      text: `Awaiting approval${pending.length > 1 ? ` (${pending.length})` : ""}${since ? ` · ${since}` : ""}`,
+      text: `${needsReply ? "Awaiting reply" : "Awaiting approval"}${pending.length > 1 ? ` (${pending.length})` : ""}${since ? ` · ${since}` : ""}`,
       tone: "warning",
       label: density === "simple" ? undefined : pending[0]?.name,
       detail: pending[0]?.target ?? null,
