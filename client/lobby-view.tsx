@@ -3,10 +3,12 @@ import { useAgents, useWorkspaces, type AgentRef, type PluginScreenProps } from 
 import { FlatList } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { isGridAgent } from "./filters";
+import { agentStatusFilter, isGridAgent, type AgentStatusFilter } from "./filters";
 import { compareLobbySeats } from "./lobby-floor-model";
+import { describeOfficeMood, type OfficeMoodAgent } from "./lobby-flavor";
 import { LobbyProjectRoom } from "./lobby-room";
 import { useHostOfficeStyles } from "./host-office-style";
+import { OfficeMoodTicker, useLobbyNow } from "./office-mood-ticker";
 import type { AgentLiveMap } from "./use-host-agents";
 
 interface LobbyViewProps {
@@ -25,6 +27,7 @@ export function LobbyView({
 }: LobbyViewProps) {
   const { colors } = theme;
   const hostStyles = useHostOfficeStyles();
+  const now = useLobbyNow();
   const [width, setWidth] = useState(0);
   const roomWidth = width > 0 ? Math.max(0, (width - 36) / 2) : undefined;
   const projectGroups = useWorkspaces({
@@ -50,10 +53,26 @@ export function LobbyView({
     },
     orderBy: compareLobbySeats,
   });
+  const statusGroups = useAgents({
+    hosts: hostIds,
+    where: isGridAgent,
+    groupBy: agent => agentStatusFilter(agent, live),
+  });
+  const mood = useMemo(() => {
+    const moodAgents: OfficeMoodAgent[] = [];
+    for (const group of statusGroups) {
+      const status = group.key as AgentStatusFilter;
+      for (const ref of group.items) moodAgents.push({ ref, status });
+    }
+    return describeOfficeMood(moodAgents, live, now);
+  }, [statusGroups, live, now]);
   const matching = useMemo(() => new Set(matchingAgents.map((agent) => agent.key)), [matchingAgents]);
 
   return (
     <View style={styles.body} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {rooms.length > 0 ? (
+        <OfficeMoodTicker mood={mood} theme={theme} navigation={navigation} variant="bar" />
+      ) : null}
       {rooms.length > 0 && !searching && matching.size === 0 ? (
         <Text accessibilityLiveRegion="polite" style={[styles.notice, { color: colors.foregroundMuted }]}>
           No agents match these filters.
@@ -81,6 +100,7 @@ export function LobbyView({
             hostLabel={showHostLabel ? hostLabel(item.items[0].hostId) : null}
             matching={matching}
             live={live}
+            now={now}
           />
         )}
       />

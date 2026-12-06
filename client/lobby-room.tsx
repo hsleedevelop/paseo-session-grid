@@ -2,33 +2,42 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useAgent, useWorkspace, type AgentRef, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { memo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { agentStatusFilter, STATUS_LABEL, type AgentStatusFilter } from "./filters";
-import { LabCharacter, LabSprite, labLookIndex, type LabTile } from "./lab-sprite";
+import { agentStatusFilter, STATUS_LABEL } from "./filters";
+import { LabCharacter, LabEmote, LabInterns, LabSprite, labLookIndex, type LabTile } from "./lab-sprite";
+import {
+  finishedQuip,
+  idleQuip,
+  lobbyEmote,
+  lobbyPose,
+  runningActivityText,
+  waitingActivityText,
+} from "./lobby-flavor";
 import { roomDesks, roomPoint, roomSize } from "./lobby-room-art";
 import { hostOfficeBackgrounds } from "./host-office-art";
 import { officeStyles, type OfficeStyleId } from "./host-office-style";
 import { statusColor, withAlpha } from "./palette";
-import type { AgentLiveMap } from "./use-host-agents";
+import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
 type Navigation = PluginScreenProps["navigation"];
-const emotes: Record<AgentStatusFilter, LabTile> = {
-  running: "thinking", waiting: "alert", error: "fail", finished: "check", idle: "zzz", closed: "zzz",
-};
 
-const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, live, navigation }: {
+const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, live, now, navigation }: {
   agent: AgentRef; index?: number; scale: number; theme: PluginTheme;
-  matching: ReadonlySet<string>; live: AgentLiveMap; navigation: Navigation;
+  matching: ReadonlySet<string>; live: AgentLiveMap; now: number; navigation: Navigation;
 }) {
   const details = useAgent(agent, snapshot => ({
     title: snapshot.title?.trim() || snapshot.provider,
     status: agentStatusFilter(snapshot, live),
     workspace: snapshot.workspace,
+    lastActivityAt: snapshot.lastActivityAt,
   }));
   const workspace = useWorkspace(details?.workspace ?? "", snapshot => snapshot.branch ?? snapshot.title ?? snapshot.name);
   if (!details) return null;
   const dimmed = !matching.has(agent.key);
-  const { title, status } = details;
-  const label = [title, STATUS_LABEL[status], workspace, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
+  const { title, status, lastActivityAt } = details;
+  const liveEntry = live.get(liveKey(agent.hostId, agent.id));
+  const subagents = liveEntry?.subagents ?? [];
+  const internLabel = subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}` : null;
+  const label = [title, STATUS_LABEL[status], internLabel, workspace, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
   const press = () => navigation?.openAgent({ agentId: agent.id, serverId: agent.hostId });
 
   if (index === undefined) {
@@ -39,7 +48,9 @@ const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, 
           backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : theme.colors.surface1,
         }]}>
         <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}>{title}</Text>
-        <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>{STATUS_LABEL[status]}</Text>
+        <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>
+          {subagents.length > 0 ? `${STATUS_LABEL[status]} · +${subagents.length}` : STATUS_LABEL[status]}
+        </Text>
       </Pressable>
     );
   }
@@ -48,8 +59,30 @@ const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, 
   const point = roomPoint(u, v);
   const look = labLookIndex(agent.key);
   const atDesk = status === "running" || status === "waiting" || status === "error";
-  const sprite = `${atDesk ? status : status === "idle" ? "resting" : "standing"}${look}` as LabTile;
+  const pose = lobbyPose(status, { atDesk, key: agent.key });
+  const sprite = `${pose}${look}` as LabTile;
+  const emote = lobbyEmote(status, { hasPending: (liveEntry?.pending.length ?? 0) > 0, key: agent.key });
   const compactSeat = scale < 0.5;
+  const subtitle =
+    status === "waiting"
+      ? waitingActivityText(liveEntry?.pending ?? [], liveEntry?.attentionSince, now)
+      : status === "running"
+        ? subagents.length > 0
+          ? `Running · +${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}`
+          : runningActivityText(null, liveEntry?.turnStartedAt, 0, now)
+        : status === "finished"
+          ? finishedQuip(agent.key, now)
+          : status === "idle"
+            ? idleQuip(agent.key, lastActivityAt, now)
+            : status === "error"
+              ? "Something broke!"
+              : STATUS_LABEL[status];
+  const subtitleColor =
+    status === "waiting" || status === "error"
+      ? statusColor(theme, status)
+      : status === "finished"
+        ? "#2a6250"
+        : "#3d4b55";
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
       hitSlop={compactSeat ? 8 : 4}
@@ -66,24 +99,27 @@ const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, 
       <View pointerEvents="none" style={{ position: "absolute", left: (atDesk ? 4 : 16) * scale, top: (atDesk ? 4 : 24) * scale }}>
         <LabCharacter tile={sprite} scale={scale} status={status} look={look} />
       </View>
+      {atDesk && subagents.length > 0 ? (
+        <LabInterns agentKey={agent.key} subagents={subagents} scale={scale} offsetX={4} offsetY={4} />
+      ) : null}
       <View pointerEvents="none" style={[styles.emote, { right: 0, top: 0 }]}>
-        <LabSprite tile={emotes[status]} scale={scale} />
+        <LabEmote tile={emote} scale={scale} phase={look} />
       </View>
       <View pointerEvents="none" style={[styles.bubble, { width: 92 * scale, left: -22 * scale, bottom: 52 * scale + 2 }]}>
         <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{title}</Text>
         {compactSeat ? null : (
-          <Text numberOfLines={1} style={{ color: "#3d4b55", fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{STATUS_LABEL[status]}</Text>
+          <Text numberOfLines={1} style={{ color: subtitleColor, fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{subtitle}</Text>
         )}
       </View>
     </Pressable>
   );
 });
 
-export const LobbyProjectRoom = memo(function LobbyProjectRoom({ width: roomWidth, title, agents, workspaceCount, hostLabel, theme, navigation, matching, live, officeStyle = "lab" }: {
+export const LobbyProjectRoom = memo(function LobbyProjectRoom({ width: roomWidth, title, agents, workspaceCount, hostLabel, theme, navigation, matching, live, officeStyle = "lab", now = Date.now() }: {
   width?: number;
   officeStyle?: OfficeStyleId;
   title: string; agents: readonly AgentRef[]; workspaceCount: number; hostLabel: string | null; theme: PluginTheme;
-  navigation: Navigation; matching: ReadonlySet<string>; live: AgentLiveMap;
+  navigation: Navigation; matching: ReadonlySet<string>; live: AgentLiveMap; now?: number;
 }) {
   const [viewportWidth, setViewportWidth] = useState(0);
   const width = viewportWidth || roomWidth || roomSize.width;
@@ -111,13 +147,13 @@ export const LobbyProjectRoom = memo(function LobbyProjectRoom({ width: roomWidt
             </View>;
           })}
           {agents.slice(0, roomDesks.length).map((agent, index) => <RoomSeat key={agent.key} agent={agent} index={index} scale={scale}
-            theme={theme} matching={matching} live={live} navigation={navigation} />)}
+            theme={theme} matching={matching} live={live} now={now} navigation={navigation} />)}
         </View>
       </View>
       {overflow.length > 0 ? (
         <View style={styles.overflow}>
           <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>More sessions ({overflow.length})</Text>
-          {overflow.map(agent => <RoomSeat key={agent.key} agent={agent} scale={scale} theme={theme} matching={matching} live={live} navigation={navigation} />)}
+          {overflow.map(agent => <RoomSeat key={agent.key} agent={agent} scale={scale} theme={theme} matching={matching} live={live} now={now} navigation={navigation} />)}
         </View>
       ) : null}
     </View>

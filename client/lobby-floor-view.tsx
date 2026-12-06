@@ -7,7 +7,9 @@ import { AgentLab, type LabAgent } from "./agent-lab";
 import { Chip } from "./chip";
 import { agentStatusFilter, isGridAgent, type AgentStatusFilter } from "./filters";
 import { compareLobbySeats } from "./lobby-floor-model";
+import { describeOfficeMood } from "./lobby-flavor";
 import { officeStyles, useHostOfficeStyles } from "./host-office-style";
+import { OfficeMoodTicker, useLobbyNow } from "./office-mood-ticker";
 import { statusColor } from "./palette";
 import type { AgentLiveMap } from "./use-host-agents";
 
@@ -33,6 +35,7 @@ const PROJECT_PREFIX = "lab/project/";
 export function LobbyFloorView({ theme, navigation, hostIds, hostLabel, matchingAgents, live, searching }: LobbyFloorViewProps) {
   const { colors } = theme;
   const hostStyles = useHostOfficeStyles();
+  const now = useLobbyNow();
   const [project, setProject] = useState<string | null>(null);
   const projectGroups = useWorkspaces({
     hosts: hostIds,
@@ -109,20 +112,22 @@ export function LobbyFloorView({ theme, navigation, hostIds, hostLabel, matching
     const agents = selected === null ? item.agents : item.agents.filter(agent => agent.project === selected);
     const waiting = agents.filter(agent => agent.status === "waiting").length;
     const errors = agents.filter(agent => agent.status === "error").length;
+    const mood = describeOfficeMood(agents, live, now);
     return (
       <View style={styles.floor}>
         <View style={[styles.floorHeader, { backgroundColor: colors.surface2, borderColor: officeStyles[officeStyle].accent }]}>
           <Text accessibilityRole="header" numberOfLines={1} style={[styles.hostName, { color: colors.foreground }]}>{hostLabel(item.hostId)}</Text>
+          <OfficeMoodTicker mood={mood} theme={theme} navigation={navigation} variant="inline" />
           <View style={styles.counts}>
             <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{agents.length} {agents.length === 1 ? "agent" : "agents"}</Text>
             {waiting > 0 ? <Text style={[styles.signal, { color: statusColor(theme, "waiting") }]}>{waiting} waiting</Text> : null}
             {errors > 0 ? <Text style={[styles.signal, { color: statusColor(theme, "error") }]}>{errors} {errors === 1 ? "error" : "errors"}</Text> : null}
           </View>
         </View>
-        <AgentLab agents={item.agents} project={selected} matching={matching} live={live} theme={theme} navigation={navigation} officeStyle={officeStyle} />
+        <AgentLab agents={item.agents} project={selected} matching={matching} live={live} now={now} theme={theme} navigation={navigation} officeStyle={officeStyle} />
       </View>
     );
-  }, [colors, hostLabel, hostStyles, live, matching, navigation, selected, theme]);
+  }, [colors, hostLabel, hostStyles, live, matching, navigation, now, selected, theme]);
 
   if (floors.length === 0) {
     return <Text style={[styles.notice, { color: colors.foregroundMuted }]}>No open agents on the selected hosts.</Text>;
@@ -157,10 +162,10 @@ const styles = StyleSheet.create({
   floor: { width: "100%", maxWidth: 1550, alignSelf: "center", marginTop: 10 },
   notice: { padding: 12, textAlign: "center", fontSize: 12 },
   floorHeader: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12,
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8,
     minHeight: 36, paddingHorizontal: 12, paddingVertical: 6, borderLeftWidth: 4, borderTopRightRadius: 6,
   },
-  hostName: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: "700" },
+  hostName: { flexGrow: 1, flexShrink: 1, minWidth: 80, fontSize: 14, fontWeight: "700" },
   counts: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", maxWidth: "66%", gap: 8 },
   signal: { fontSize: 11, fontWeight: "700" },
 });

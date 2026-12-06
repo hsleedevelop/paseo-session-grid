@@ -1,10 +1,12 @@
 import { memo, useState, useSyncExternalStore } from "react";
-import { AccessibilityInfo, AppState, Image, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, AppState, Image, StyleSheet, Text, View } from "react-native";
 import { labAtlas, labAtlasSize, labSprites } from "./agent-lab-art";
 import { labMotionAtlas, labMotionAtlasSize, labMotionSprites } from "./agent-lab-motion-art";
 import type { AgentStatusFilter } from "./filters";
+import type { ProviderSubagent } from "./use-provider-subagents";
 
 export type LabTile = keyof typeof labSprites;
+export type LabEmoteTile = "alert" | "question" | "fail" | "check" | "zzz" | "thinking" | "readyCup" | "readySpark";
 
 export function labLookIndex(key: string) {
   let hash = 0;
@@ -79,6 +81,20 @@ const cycles: Record<AgentStatusFilter, readonly number[]> = {
   closed: [0],
 };
 
+const emoteCycles: Partial<Record<LabEmoteTile, readonly number[]>> = {
+  thinking: [0, 1, 0, 0],
+  zzz: [0, 0, 0, 1, 1, 1],
+  readyCup: [0, 0, 1, 1, 0],
+  readySpark: [0, 0, 0, 0, 0, 1, 0, 0, 0],
+};
+
+const internCycle: readonly number[] = [0, 1, 0, 1, 0, 0];
+const internSlots: readonly (readonly [number, number])[] = [
+  [28, 26],
+  [-2, 26],
+  [30, 14],
+];
+
 const still = () => false;
 export const LabCharacter = memo(function LabCharacter({ tile, scale, status, look }: {
   tile: LabTile; scale: number; status: AgentStatusFilter; look: number;
@@ -86,6 +102,59 @@ export const LabCharacter = memo(function LabCharacter({ tile, scale, status, lo
   const cycle = cycles[status];
   const animated = useSyncExternalStore(subscribe, () => playing && cycle[(beat + look * 3) % cycle.length] === 1, still);
   return <LabSprite tile={tile} scale={scale} alternate={animated} />;
+});
+
+export const LabEmote = memo(function LabEmote({ tile, scale, phase = 0 }: {
+  tile: LabEmoteTile; scale: number; phase?: number;
+}) {
+  const cycle = emoteCycles[tile];
+  const animated = useSyncExternalStore(
+    subscribe,
+    () => Boolean(cycle && playing && cycle[(beat + phase * 2) % cycle.length] === 1),
+    still,
+  );
+  return <LabSprite tile={tile} scale={scale} alternate={animated} />;
+});
+
+const LabIntern = memo(function LabIntern({ look, scale, phase }: { look: number; scale: number; phase: number }) {
+  const animated = useSyncExternalStore(
+    subscribe,
+    () => playing && internCycle[(beat + phase * 2 + look) % internCycle.length] === 1,
+    still,
+  );
+  return <LabSprite tile={`intern${look}` as LabTile} scale={scale} alternate={animated} />;
+});
+
+/** Mini subagent "interns" that pop up around a desk while provider subagents are running. */
+export const LabInterns = memo(function LabInterns({ agentKey, subagents, scale, offsetX = 0, offsetY = 0 }: {
+  agentKey: string;
+  subagents: readonly ProviderSubagent[];
+  scale: number;
+  offsetX?: number;
+  offsetY?: number;
+}) {
+  if (subagents.length === 0) return null;
+  const shown = subagents.slice(0, internSlots.length);
+  const extra = subagents.length - shown.length;
+  const internScale = scale * 0.68;
+  return (
+    <View accessible={false} aria-hidden pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {shown.map((subagent, index) => {
+        const [x, y] = internSlots[index];
+        const look = labLookIndex(`${agentKey}:intern:${subagent.id}`);
+        return (
+          <View key={subagent.id} style={[styles.atlas, { left: (x + offsetX) * scale, top: (y + offsetY) * scale }]}>
+            <LabIntern look={look} scale={internScale} phase={index + 1} />
+          </View>
+        );
+      })}
+      {extra > 0 ? (
+        <View style={[styles.internBadge, { left: (26 + offsetX) * scale, top: (35 + offsetY) * scale }]}>
+          <Text style={[styles.internBadgeText, { fontSize: Math.max(7, Math.round(6.5 * scale)) }]}>{`+${extra}`}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
 });
 
 export const LabSprite = memo(function LabSprite({ tile, scale, alternate = false }: {
@@ -111,4 +180,20 @@ export const LabSprite = memo(function LabSprite({ tile, scale, alternate = fals
   );
 });
 
-const styles = StyleSheet.create({ atlas: { position: "absolute" } });
+const styles = StyleSheet.create({
+  atlas: { position: "absolute" },
+  internBadge: {
+    position: "absolute",
+    backgroundColor: "#244556",
+    borderColor: "#fff8e8",
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 3,
+    paddingVertical: 0.5,
+  },
+  internBadgeText: {
+    color: "#fff8e8",
+    fontWeight: "700",
+    lineHeight: 9,
+  },
+});

@@ -6,7 +6,15 @@ import { labSprites } from "./agent-lab-art";
 import { hostOfficeBackgrounds } from "./host-office-art";
 import { officeStyles, type OfficeStyleId } from "./host-office-style";
 import { STATUS_LABEL, STATUS_RANK, type AgentStatusFilter } from "./filters";
-import { LabCharacter, LabSprite, labLookIndex, type LabTile } from "./lab-sprite";
+import { LabCharacter, LabEmote, LabInterns, LabSprite, labLookIndex, type LabTile } from "./lab-sprite";
+import {
+  finishedQuip,
+  idleQuip,
+  lobbyEmote,
+  lobbyPose,
+  runningActivityText,
+  waitingActivityText,
+} from "./lobby-flavor";
 import { statusColor } from "./palette";
 import { useAgentTail } from "./use-agent-tail";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
@@ -65,10 +73,6 @@ function placeAgents(agents: readonly LabAgent[], positions: readonly Position[]
   };
 }
 
-const emotes: Record<AgentStatusFilter, LabTile> = {
-  waiting: "alert", running: "thinking", finished: "check", error: "fail", idle: "zzz", closed: "zzz",
-};
-
 function projectPoint([u, v, lift = 0]: Point, scale: number) {
   return { x: (342 + u - v) * scale, y: (70 + Math.round((u + v) / 2) - lift) * scale };
 }
@@ -79,11 +83,12 @@ function anchored(tile: LabTile, point: Point, scale: number) {
   return { left: x - w * scale / 2, top: y - h * scale };
 }
 
-const LabSeat = memo(function LabSeat({ agent, position, scale, theme, navigation, dimmed }: {
+const LabSeat = memo(function LabSeat({ agent, position, scale, theme, live, navigation, dimmed }: {
   agent: LabAgent;
   position?: Position;
   scale: number;
   theme: PluginTheme;
+  live: AgentLiveMap;
   navigation: Navigation;
   dimmed: boolean;
 }) {
@@ -91,22 +96,32 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, navigatio
   if (!title) return null;
   const { colors } = theme;
   const { ref, status } = agent;
+  const liveEntry = live.get(liveKey(ref.hostId, ref.id));
+  const subagents = liveEntry?.subagents ?? [];
   const press = navigation ? () => navigation.openAgent({ agentId: ref.id, serverId: ref.hostId }) : undefined;
-  const label = [title, STATUS_LABEL[status], position?.room, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
+  const internLabel = subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}` : null;
+  const label = [title, STATUS_LABEL[status], internLabel, position?.room, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
 
   if (!position) {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!press} onPress={press}
         style={[styles.overflowSeat, { borderColor: colors.border, opacity: dimmed ? 0.52 : 1 }]}>
         <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: 12 }}>{title}</Text>
-        <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>{STATUS_LABEL[status]}</Text>
+        <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>
+          {subagents.length > 0 ? `${STATUS_LABEL[status]} · +${subagents.length}` : STATUS_LABEL[status]}
+        </Text>
       </Pressable>
     );
   }
 
-  const pose = position.desk ? status : status === "idle" ? "resting" : "standing";
+  const pose = lobbyPose(status, { atDesk: Boolean(position.desk), room: position.room, key: ref.key });
   const look = labLookIndex(ref.key);
   const tile = `${pose}${look}` as LabTile;
+  const emote = lobbyEmote(status, {
+    room: position.room,
+    hasPending: (liveEntry?.pending.length ?? 0) > 0,
+    key: ref.key,
+  });
   return (
     <Pressable
       accessibilityRole="button"
@@ -119,39 +134,58 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, navigatio
       }]}
     >
       <LabCharacter tile={tile} scale={scale} status={status} look={look} />
-      <View pointerEvents="none" style={styles.emote}><LabSprite tile={emotes[status]} scale={scale} /></View>
+      {position.desk && subagents.length > 0 ? (
+        <LabInterns agentKey={ref.key} subagents={subagents} scale={scale} />
+      ) : null}
+      <View pointerEvents="none" style={styles.emote}><LabEmote tile={emote} scale={scale} phase={look} /></View>
     </Pressable>
   );
 });
 
-// The activity line: the approval being asked for, or the newest timeline line while working.
-function useActivity(agent: LabAgent, live: AgentLiveMap): string | null {
+// The activity line: the approval being asked for, the newest timeline line, or timed office chatter.
+function useActivity(
+  agent: LabAgent,
+  live: AgentLiveMap,
+  now: number,
+  room: string,
+  lastActivityAt: string | null,
+): string | null {
   const { ref, status } = agent;
   const tail = useAgentTail(ref, status === "running" || status === "error", status === "running");
+  const liveEntry = live.get(liveKey(ref.hostId, ref.id));
   if (status === "waiting") {
-    const request = live.get(liveKey(ref.hostId, ref.id))?.pending[0];
-    return request ? `Approve ${request.name}${request.target ? ` · ${request.target}` : ""}` : "Needs your input";
+    return waitingActivityText(liveEntry?.pending ?? [], liveEntry?.attentionSince, now);
   }
-  if (status !== "running" && status !== "error") return null;
-  const line = status === "error"
-    ? [...tail.lines].reverse().find(item => item.kind === "error")
-    : tail.lines[tail.lines.length - 1];
-  const text = line?.text.replace(/\s+/g, " ").trim();
-  return text || (status === "error" ? "Error" : "Working…");
+  if (status === "running") {
+    const line = tail.lines[tail.lines.length - 1];
+    return runningActivityText(line?.text, liveEntry?.turnStartedAt, liveEntry?.subagents.length ?? 0, now);
+  }
+  if (status === "error") {
+    const line = [...tail.lines].reverse().find(item => item.kind === "error");
+    const text = line?.text.replace(/\s+/g, " ").trim();
+    return text || "Something broke!";
+  }
+  if (status === "finished") return finishedQuip(ref.key, now, room);
+  if (status === "idle") return idleQuip(ref.key, lastActivityAt, now);
+  return null;
 }
 
-const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live, dimmed }: {
+const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live, now, dimmed }: {
   agent: LabAgent;
   position: Position;
   scale: number;
   theme: PluginTheme;
   live: AgentLiveMap;
+  now: number;
   dimmed: boolean;
 }) {
-  const title = useAgent(agent.ref, snapshot => snapshot.title?.trim() || snapshot.provider);
-  const activity = useActivity(agent, live);
-  if (!title) return null;
-  const pose = position.desk ? agent.status : agent.status === "idle" ? "resting" : "standing";
+  const snapshot = useAgent(agent.ref, item => ({
+    title: item.title?.trim() || item.provider,
+    lastActivityAt: item.lastActivityAt,
+  }));
+  const activity = useActivity(agent, live, now, position.room, snapshot?.lastActivityAt ?? null);
+  if (!snapshot) return null;
+  const pose = lobbyPose(agent.status, { atDesk: Boolean(position.desk), room: position.room, key: agent.ref.key });
   const tile = `${pose}${labLookIndex(agent.ref.key)}` as LabTile;
   const { left, top } = anchored(tile, position.point, scale);
   const sprite = labSprites[tile];
@@ -159,14 +193,20 @@ const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live,
   const fontSize = Math.max(8, Math.min(11, 7 * scale));
   // Tight lines keep a two-line bubble under the 32-unit gap between desk rows, even at 600px.
   const lineHeight = Math.round(fontSize * 1.15);
+  const activityColor =
+    agent.status === "waiting" || agent.status === "error"
+      ? statusColor(theme, agent.status)
+      : agent.status === "finished"
+        ? "#2a6250"
+        : "#3d4b55";
   return (
     <View aria-hidden pointerEvents="none" style={[styles.bubble, {
       left: left + sprite.w * scale / 2 - width / 2, top, width,
       opacity: dimmed ? 0.42 : 1, transform: [{ translateY: "-100%" }],
     }]}>
-      <Text numberOfLines={1} style={[styles.bubbleName, { fontSize, lineHeight }]}>{title}</Text>
+      <Text numberOfLines={1} style={[styles.bubbleName, { fontSize, lineHeight }]}>{snapshot.title}</Text>
       {activity ? (
-        <Text numberOfLines={1} style={{ fontSize: fontSize - 1, lineHeight: lineHeight - 1, color: agent.status === "running" ? "#3d4b55" : statusColor(theme, agent.status) }}>
+        <Text numberOfLines={1} style={{ fontSize: fontSize - 1, lineHeight: lineHeight - 1, color: activityColor }}>
           {activity}
         </Text>
       ) : null}
@@ -174,7 +214,7 @@ const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live,
   );
 });
 
-export const AgentLab = memo(function AgentLab({ agents, project, matching, live, theme, navigation, officeStyle = "lab" }: {
+export const AgentLab = memo(function AgentLab({ agents, project, matching, live, theme, navigation, officeStyle = "lab", now = Date.now() }: {
   agents: readonly LabAgent[];
   project: string | null;
   matching: ReadonlySet<string>;
@@ -182,6 +222,7 @@ export const AgentLab = memo(function AgentLab({ agents, project, matching, live
   theme: PluginTheme;
   navigation: Navigation;
   officeStyle?: OfficeStyleId;
+  now?: number;
 }) {
   const [viewportWidth, setViewportWidth] = useState(0);
   const width = Math.max(MIN_WIDTH, viewportWidth);
@@ -227,11 +268,11 @@ export const AgentLab = memo(function AgentLab({ agents, project, matching, live
           })}
           {shown.map(({ agent, position }) => (
             <LabSeat key={agent.ref.key} agent={agent} position={position} scale={scale}
-              theme={theme} navigation={navigation} dimmed={!matching.has(agent.ref.key)} />
+              theme={theme} live={live} navigation={navigation} dimmed={!matching.has(agent.ref.key)} />
           ))}
           {shown.map(({ agent, position }) => (
             <LabBubble key={agent.ref.key} agent={agent} position={position} scale={scale}
-              theme={theme} live={live} dimmed={!matching.has(agent.ref.key)} />
+              theme={theme} live={live} now={now} dimmed={!matching.has(agent.ref.key)} />
           ))}
         </View>
       </ScrollView>
@@ -243,7 +284,7 @@ export const AgentLab = memo(function AgentLab({ agents, project, matching, live
           <View style={styles.overflowRow}>
             {overflow.map(agent => (
               <LabSeat key={agent.ref.key} agent={agent} scale={scale} theme={theme}
-                navigation={navigation} dimmed={!matching.has(agent.ref.key)} />
+                live={live} navigation={navigation} dimmed={!matching.has(agent.ref.key)} />
             ))}
           </View>
         </View>
