@@ -3,7 +3,7 @@ import { useAgent, useWorkspace, type AgentRef, type PluginScreenProps } from "@
 import { memo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { labSprites } from "./agent-lab-art";
-import { agentStatusFilter, STATUS_LABEL, type AgentStatusFilter } from "./filters";
+import { STATUS_LABEL, type AgentStatusFilter } from "./filters";
 import { hostOfficeBackgrounds } from "./host-office-art";
 import { officeStyles, type OfficeStyleId } from "./host-office-style";
 import {
@@ -40,12 +40,12 @@ type RoomSpot = {
 interface RoomPlacement {
   agent: AgentRef;
   status: AgentStatusFilter;
-  spot: RoomSpot;
+  spot?: RoomSpot;
 }
 
 function assignRoomSeats(agents: readonly AgentRef[], statuses: ReadonlyMap<string, AgentStatusFilter>) {
-  const placed: RoomPlacement[] = [];
-  const overflow: AgentRef[] = [];
+  const placed: (RoomPlacement & { spot: RoomSpot })[] = [];
+  const overflow: RoomPlacement[] = [];
   const occupiedDesks = new Set<number>();
   let deskCursor = 0;
   let cafeCursor = 0;
@@ -57,12 +57,12 @@ function assignRoomSeats(agents: readonly AgentRef[], statuses: ReadonlyMap<stri
       placed.push({ agent, status, spot: { point: roomCafeSpots[cafeCursor++], zone: "cafe" } });
     } else if (status === "idle" && loungeCursor < roomLoungeSpots.length) {
       placed.push({ agent, status, spot: { point: roomLoungeSpots[loungeCursor++], zone: "lounge" } });
-    } else if (deskCursor < roomDesks.length) {
+    } else if (status !== "idle" && deskCursor < roomDesks.length) {
       const idx = deskCursor++;
       occupiedDesks.add(idx);
       placed.push({ agent, status, spot: { point: roomDesks[idx], zone: "desk", deskIndex: idx } });
     } else {
-      overflow.push(agent);
+      overflow.push({ agent, status });
     }
   }
 
@@ -71,20 +71,19 @@ function assignRoomSeats(agents: readonly AgentRef[], statuses: ReadonlyMap<stri
   return { placed, overflow, occupiedDesks };
 }
 
-const RoomSeat = memo(function RoomSeat({ agent, spot, scale, theme, matching, live, now, navigation }: {
-  agent: AgentRef; spot?: RoomSpot; scale: number; theme: PluginTheme;
+const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, matching, live, now, navigation }: RoomPlacement & {
+  scale: number; theme: PluginTheme;
   matching: ReadonlySet<string>; live: AgentLiveMap; now: number; navigation: Navigation;
 }) {
   const details = useAgent(agent, snapshot => ({
     title: snapshot.title?.trim() || snapshot.provider,
-    status: agentStatusFilter(snapshot, live),
     workspace: snapshot.workspace,
     lastActivityAt: snapshot.lastActivityAt,
   }));
   const workspace = useWorkspace(details?.workspace ?? "", snapshot => snapshot.branch ?? snapshot.title ?? snapshot.name);
   if (!details) return null;
   const dimmed = !matching.has(agent.key);
-  const { title, status, lastActivityAt } = details;
+  const { title, lastActivityAt } = details;
   const liveEntry = live.get(liveKey(agent.hostId, agent.id));
   const subagents = liveEntry?.subagents ?? [];
   const internLabel = subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}` : null;
@@ -264,8 +263,8 @@ export const LobbyProjectRoom = memo(function LobbyProjectRoom({
               </View>
             );
           })}
-          {placed.map(({ agent, spot }) => (
-            <RoomSeat key={agent.key} agent={agent} spot={spot} scale={scale}
+          {placed.map(({ agent, status, spot }) => (
+            <RoomSeat key={agent.key} agent={agent} status={status} spot={spot} scale={scale}
               theme={theme} matching={matching} live={live} now={now} navigation={navigation} />
           ))}
         </View>
@@ -273,7 +272,10 @@ export const LobbyProjectRoom = memo(function LobbyProjectRoom({
       {overflow.length > 0 ? (
         <View style={styles.overflow}>
           <Text accessibilityRole="header" style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>More sessions ({overflow.length})</Text>
-          {overflow.map(agent => <RoomSeat key={agent.key} agent={agent} scale={scale} theme={theme} matching={matching} live={live} now={now} navigation={navigation} />)}
+          {overflow.map(({ agent, status }) => (
+            <RoomSeat key={agent.key} agent={agent} status={status} scale={scale}
+              theme={theme} matching={matching} live={live} now={now} navigation={navigation} />
+          ))}
         </View>
       ) : null}
     </View>
