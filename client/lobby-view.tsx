@@ -58,13 +58,17 @@ export function LobbyView({
     where: isGridAgent,
     groupBy: agent => agentStatusFilter(agent, live),
   });
-  const mood = useMemo(() => {
+  const { mood, statuses } = useMemo(() => {
     const moodAgents: OfficeMoodAgent[] = [];
+    const statusMap = new Map<string, AgentStatusFilter>();
     for (const group of statusGroups) {
       const status = group.key as AgentStatusFilter;
-      for (const ref of group.items) moodAgents.push({ ref, status });
+      for (const ref of group.items) {
+        moodAgents.push({ ref, status });
+        statusMap.set(ref.key, status);
+      }
     }
-    return describeOfficeMood(moodAgents, live, now);
+    return { mood: describeOfficeMood(moodAgents, live, now), statuses: statusMap };
   }, [statusGroups, live, now]);
   const matching = useMemo(() => new Set(matchingAgents.map((agent) => agent.key)), [matchingAgents]);
 
@@ -96,6 +100,7 @@ export function LobbyView({
             workspaceCount={workspaceCounts.get(item.key) ?? 1}
             theme={theme}
             agents={item.items}
+            statuses={statuses}
             navigation={navigation}
             hostLabel={showHostLabel ? hostLabel(item.items[0].hostId) : null}
             matching={matching}

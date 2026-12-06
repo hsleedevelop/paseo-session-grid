@@ -3,7 +3,7 @@ import type { AgentStatusFilter } from "./filters";
 import type { LabEmoteTile } from "./lab-sprite";
 import { liveKey, type AgentLiveMap, type PendingPermission } from "./use-host-agents";
 
-export type LabPose = "running" | "waiting" | "error" | "standing" | "resting" | "drinking";
+export type LabPose = "running" | "waiting" | "error" | "standing" | "resting" | "drinking" | "stretching" | "lying";
 
 export interface OfficeMoodAgent {
   ref: AgentRef;
@@ -59,12 +59,20 @@ export function isCoffeeMoment(status: AgentStatusFilter, room?: string, key = "
   return hashKey(key) % 2 === 0;
 }
 
-export function lobbyPose(status: AgentStatusFilter, options?: { atDesk?: boolean; room?: string; key?: string }): LabPose {
+export function lobbyPose(
+  status: AgentStatusFilter,
+  options?: { atDesk?: boolean; room?: string; key?: string; poseHint?: "lying" | "stretching" },
+): LabPose {
   if (options?.atDesk) {
     return status === "running" || status === "waiting" || status === "error" ? status : "standing";
   }
-  if (status === "idle" || status === "closed") return "resting";
+  if (status === "idle" || status === "closed") {
+    return options?.poseHint === "lying" ? "lying" : "resting";
+  }
   if (isCoffeeMoment(status, options?.room, options?.key)) return "drinking";
+  if (status === "finished") {
+    return options?.poseHint === "stretching" || hashKey(options?.key ?? "") % 2 === 1 ? "stretching" : "standing";
+  }
   return "standing";
 }
 

@@ -3,15 +3,24 @@ import { AccessibilityInfo, AppState, Image, StyleSheet, Text, View } from "reac
 import { labAtlas, labAtlasSize, labSprites } from "./agent-lab-art";
 import { labMotionAtlas, labMotionAtlasSize, labMotionSprites } from "./agent-lab-motion-art";
 import type { AgentStatusFilter } from "./filters";
+import type { OfficeStyleId } from "./host-office-style";
 import type { ProviderSubagent } from "./use-provider-subagents";
 
 export type LabTile = keyof typeof labSprites;
 export type LabEmoteTile = "alert" | "question" | "fail" | "check" | "zzz" | "thinking" | "readyCup" | "readySpark";
 
+export const LAB_LOOK_COUNT = 12;
+
 export function labLookIndex(key: string) {
   let hash = 0;
   for (let i = 0; i < key.length; i++) hash = Math.imul(hash, 31) + key.charCodeAt(i);
-  return (hash >>> 0) % 8;
+  return (hash >>> 0) % LAB_LOOK_COUNT;
+}
+
+export function sofaTileForStyle(officeStyle: OfficeStyleId): LabTile {
+  if (officeStyle === "retro") return "sofaRetro";
+  if (officeStyle === "hotel") return "sofaHotel";
+  return "sofa";
 }
 
 const listeners = new Set<() => void>();
@@ -77,7 +86,7 @@ const cycles: Record<AgentStatusFilter, readonly number[]> = {
   waiting: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0],
   error: [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0],
   idle: [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0],
-  finished: [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+  finished: [0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0],
   closed: [0],
 };
 
@@ -154,6 +163,103 @@ export const LabInterns = memo(function LabInterns({ agentKey, subagents, scale,
         </View>
       ) : null}
     </View>
+  );
+});
+
+/** Soft contact shadow anchored beneath a desk or standing character. */
+export const LabGroundShadow = memo(function LabGroundShadow({ width, scale, bottom = 0, left = 0 }: {
+  width: number; scale: number; bottom?: number; left?: number;
+}) {
+  const w = width * scale;
+  const h = Math.max(2, Math.round(width * 0.22 * scale));
+  return (
+    <View
+      accessible={false}
+      aria-hidden
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left: left * scale,
+        bottom: bottom * scale,
+        width: w,
+        height: h,
+        borderRadius: h,
+        backgroundColor: "rgba(9, 13, 23, 0.26)",
+      }}
+    />
+  );
+});
+
+/** Separate contact shadows under the desk legs (y=28) and chair casters (y=44) of a 40x44 workstation sprite. */
+export const LabDeskShadow = memo(function LabDeskShadow({ scale, offsetX = 0, offsetY = 0 }: {
+  scale: number; offsetX?: number; offsetY?: number;
+}) {
+  const deskH = Math.max(3, Math.round(5 * scale));
+  const chairH = Math.max(2, Math.round(4 * scale));
+  return (
+    <>
+      <View
+        accessible={false}
+        aria-hidden
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left: (3 + offsetX) * scale,
+          top: (25 + offsetY) * scale,
+          width: 34 * scale,
+          height: deskH,
+          borderRadius: deskH,
+          backgroundColor: "rgba(9, 13, 23, 0.28)",
+        }}
+      />
+      <View
+        accessible={false}
+        aria-hidden
+        pointerEvents="none"
+        style={{
+          position: "absolute",
+          left: (13 + offsetX) * scale,
+          top: (41 + offsetY) * scale,
+          width: 14 * scale,
+          height: chairH,
+          borderRadius: chairH,
+          backgroundColor: "rgba(9, 13, 23, 0.24)",
+        }}
+      />
+    </>
+  );
+});
+
+/** Subtle ambient monitor/status glow behind an active workstation. */
+export const LabStatusGlow = memo(function LabStatusGlow({ status, scale, offsetX = 0, offsetY = 0 }: {
+  status: AgentStatusFilter; scale: number; offsetX?: number; offsetY?: number;
+}) {
+  const color =
+    status === "running"
+      ? "rgba(116, 224, 212, 0.22)"
+      : status === "waiting"
+        ? "rgba(244, 186, 78, 0.28)"
+        : status === "error"
+          ? "rgba(232, 86, 86, 0.30)"
+          : null;
+  if (!color) return null;
+  const w = 26 * scale;
+  const h = 14 * scale;
+  return (
+    <View
+      accessible={false}
+      aria-hidden
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        left: (7 + offsetX) * scale,
+        top: (2 + offsetY) * scale,
+        width: w,
+        height: h,
+        borderRadius: h,
+        backgroundColor: color,
+      }}
+    />
   );
 });
 

@@ -2,8 +2,21 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useAgent, useWorkspace, type AgentRef, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { memo, useState } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
-import { agentStatusFilter, STATUS_LABEL } from "./filters";
-import { LabCharacter, LabEmote, LabInterns, LabSprite, labLookIndex, type LabTile } from "./lab-sprite";
+import { labSprites } from "./agent-lab-art";
+import { agentStatusFilter, STATUS_LABEL, type AgentStatusFilter } from "./filters";
+import { hostOfficeBackgrounds } from "./host-office-art";
+import { officeStyles, type OfficeStyleId } from "./host-office-style";
+import {
+  LabCharacter,
+  LabDeskShadow,
+  LabEmote,
+  LabGroundShadow,
+  LabInterns,
+  LabSprite,
+  LabStatusGlow,
+  labLookIndex,
+  type LabTile,
+} from "./lab-sprite";
 import {
   finishedQuip,
   idleQuip,
@@ -12,16 +25,54 @@ import {
   runningActivityText,
   waitingActivityText,
 } from "./lobby-flavor";
-import { roomDesks, roomPoint, roomSize } from "./lobby-room-art";
-import { hostOfficeBackgrounds } from "./host-office-art";
-import { officeStyles, type OfficeStyleId } from "./host-office-style";
+import { roomCafeSpots, roomDesks, roomLoungeSpots, roomPoint, roomSize } from "./lobby-room-art";
 import { statusColor, withAlpha } from "./palette";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
 type Navigation = PluginScreenProps["navigation"];
 
-const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, live, now, navigation }: {
-  agent: AgentRef; index?: number; scale: number; theme: PluginTheme;
+type RoomSpot = {
+  point: readonly [number, number, number?];
+  zone: "desk" | "cafe" | "lounge";
+  deskIndex?: number;
+};
+
+interface RoomPlacement {
+  agent: AgentRef;
+  status: AgentStatusFilter;
+  spot: RoomSpot;
+}
+
+function assignRoomSeats(agents: readonly AgentRef[], statuses: ReadonlyMap<string, AgentStatusFilter>) {
+  const placed: RoomPlacement[] = [];
+  const overflow: AgentRef[] = [];
+  const occupiedDesks = new Set<number>();
+  let deskCursor = 0;
+  let cafeCursor = 0;
+  let loungeCursor = 0;
+
+  for (const agent of agents) {
+    const status = statuses.get(agent.key) ?? "idle";
+    if (status === "finished" && cafeCursor < roomCafeSpots.length) {
+      placed.push({ agent, status, spot: { point: roomCafeSpots[cafeCursor++], zone: "cafe" } });
+    } else if (status === "idle" && loungeCursor < roomLoungeSpots.length) {
+      placed.push({ agent, status, spot: { point: roomLoungeSpots[loungeCursor++], zone: "lounge" } });
+    } else if (deskCursor < roomDesks.length) {
+      const idx = deskCursor++;
+      occupiedDesks.add(idx);
+      placed.push({ agent, status, spot: { point: roomDesks[idx], zone: "desk", deskIndex: idx } });
+    } else {
+      overflow.push(agent);
+    }
+  }
+
+  // Depth-sort back to front by projected floor Y.
+  placed.sort((a, b) => roomPoint(a.spot.point[0], a.spot.point[1]).y - roomPoint(b.spot.point[0], b.spot.point[1]).y);
+  return { placed, overflow, occupiedDesks };
+}
+
+const RoomSeat = memo(function RoomSeat({ agent, spot, scale, theme, matching, live, now, navigation }: {
+  agent: AgentRef; spot?: RoomSpot; scale: number; theme: PluginTheme;
   matching: ReadonlySet<string>; live: AgentLiveMap; now: number; navigation: Navigation;
 }) {
   const details = useAgent(agent, snapshot => ({
@@ -37,10 +88,11 @@ const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, 
   const liveEntry = live.get(liveKey(agent.hostId, agent.id));
   const subagents = liveEntry?.subagents ?? [];
   const internLabel = subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}` : null;
-  const label = [title, STATUS_LABEL[status], internLabel, workspace, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
+  const zoneName = spot?.zone === "cafe" ? "Coffee Bar" : spot?.zone === "lounge" ? "Lounge" : null;
+  const label = [title, STATUS_LABEL[status], internLabel, zoneName, workspace, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
   const press = () => navigation?.openAgent({ agentId: agent.id, serverId: agent.hostId });
 
-  if (index === undefined) {
+  if (!spot) {
     return (
       <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
         style={({ pressed }) => [styles.overflowSeat, {
@@ -55,13 +107,15 @@ const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, 
     );
   }
 
-  const [u, v] = roomDesks[index];
-  const point = roomPoint(u, v);
+  const [u, v, lift = 0] = spot.point;
+  const point = roomPoint(u, v, lift);
   const look = labLookIndex(agent.key);
-  const atDesk = status === "running" || status === "waiting" || status === "error";
-  const pose = lobbyPose(status, { atDesk, key: agent.key });
+  const atDesk = spot.zone === "desk" && (status === "running" || status === "waiting" || status === "error");
+  const roomHint = spot.zone === "cafe" ? "Coffee Bar" : spot.zone === "lounge" ? "Lounge" : undefined;
+  const pose = lobbyPose(status, { atDesk, room: roomHint, key: agent.key });
   const sprite = `${pose}${look}` as LabTile;
-  const emote = lobbyEmote(status, { hasPending: (liveEntry?.pending.length ?? 0) > 0, key: agent.key });
+  const spriteInfo = labSprites[sprite];
+  const emote = lobbyEmote(status, { room: roomHint, hasPending: (liveEntry?.pending.length ?? 0) > 0, key: agent.key });
   const compactSeat = scale < 0.5;
   const subtitle =
     status === "waiting"
@@ -71,60 +125,120 @@ const RoomSeat = memo(function RoomSeat({ agent, index, scale, theme, matching, 
           ? `Running · +${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}`
           : runningActivityText(null, liveEntry?.turnStartedAt, 0, now)
         : status === "finished"
-          ? finishedQuip(agent.key, now)
+          ? finishedQuip(agent.key, now, roomHint)
           : status === "idle"
             ? idleQuip(agent.key, lastActivityAt, now)
             : status === "error"
               ? "Something broke!"
               : STATUS_LABEL[status];
+  const accentBar = statusColor(theme, status);
   const subtitleColor =
     status === "waiting" || status === "error"
-      ? statusColor(theme, status)
+      ? accentBar
       : status === "finished"
         ? "#2a6250"
         : "#3d4b55";
+
+  if (spot.zone === "desk") {
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
+        hitSlop={compactSeat ? 8 : 4}
+        style={({ pressed }) => [styles.seat, {
+          left: (point.x - 24) * scale, top: (point.y - 48) * scale, width: 48 * scale, height: 52 * scale,
+          opacity: dimmed ? 0.35 : 1,
+          backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : "transparent",
+        }]}>
+        <LabDeskShadow offsetX={4} offsetY={4} scale={scale} />
+        {atDesk ? <LabStatusGlow status={status} scale={scale} offsetX={4} offsetY={4} /> : null}
+        {!atDesk ? (
+          <View pointerEvents="none" style={{ position: "absolute", left: 4 * scale, top: 4 * scale }}>
+            <LabSprite tile="empty" scale={scale} />
+          </View>
+        ) : null}
+        <View pointerEvents="none" style={{ position: "absolute", left: (atDesk ? 4 : 16) * scale, top: (atDesk ? 4 : 24) * scale }}>
+          <LabCharacter tile={sprite} scale={scale} status={status} look={look} />
+        </View>
+        {atDesk && subagents.length > 0 ? (
+          <LabInterns agentKey={agent.key} subagents={subagents} scale={scale} offsetX={4} offsetY={4} />
+        ) : null}
+        <View pointerEvents="none" style={[styles.emote, { right: 0, top: 0 }]}>
+          <LabEmote tile={emote} scale={scale} phase={look} />
+        </View>
+        <View pointerEvents="none" style={[styles.bubbleWrap, { width: 94 * scale, left: -23 * scale, bottom: 52 * scale + 1 }]}>
+          <View style={[styles.bubble, { borderLeftColor: accentBar }]}>
+            <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{title}</Text>
+            {compactSeat ? null : (
+              <Text numberOfLines={1} style={{ color: subtitleColor, fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{subtitle}</Text>
+            )}
+          </View>
+          <View style={styles.bubbleTail} />
+        </View>
+      </Pressable>
+    );
+  }
+
+  // Cafe or Lounge character spot (no desk).
+  const seatW = Math.max(24, spriteInfo.w + 8);
+  const seatH = spriteInfo.h + 8;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
       hitSlop={compactSeat ? 8 : 4}
       style={({ pressed }) => [styles.seat, {
-        left: (point.x - 24) * scale, top: (point.y - 48) * scale, width: 48 * scale, height: 52 * scale,
+        left: (point.x - seatW / 2) * scale, top: (point.y - seatH + 4) * scale, width: seatW * scale, height: seatH * scale,
         opacity: dimmed ? 0.35 : 1,
         backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : "transparent",
       }]}>
-      {!atDesk ? (
-        <View pointerEvents="none" style={{ position: "absolute", left: 4 * scale, top: 4 * scale }}>
-          <LabSprite tile="empty" scale={scale} />
-        </View>
-      ) : null}
-      <View pointerEvents="none" style={{ position: "absolute", left: (atDesk ? 4 : 16) * scale, top: (atDesk ? 4 : 24) * scale }}>
+      {lift === 0 ? <LabGroundShadow width={spriteInfo.w * 0.85} left={(seatW - spriteInfo.w * 0.85) / 2} bottom={3} scale={scale} /> : null}
+      <View pointerEvents="none" style={{ position: "absolute", left: ((seatW - spriteInfo.w) / 2) * scale, top: 4 * scale }}>
         <LabCharacter tile={sprite} scale={scale} status={status} look={look} />
       </View>
-      {atDesk && subagents.length > 0 ? (
-        <LabInterns agentKey={agent.key} subagents={subagents} scale={scale} offsetX={4} offsetY={4} />
-      ) : null}
-      <View pointerEvents="none" style={[styles.emote, { right: 0, top: 0 }]}>
+      <View pointerEvents="none" style={[styles.emote, { right: -6 * scale, top: -4 * scale }]}>
         <LabEmote tile={emote} scale={scale} phase={look} />
       </View>
-      <View pointerEvents="none" style={[styles.bubble, { width: 92 * scale, left: -22 * scale, bottom: 52 * scale + 2 }]}>
-        <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{title}</Text>
-        {compactSeat ? null : (
-          <Text numberOfLines={1} style={{ color: subtitleColor, fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{subtitle}</Text>
-        )}
+      <View pointerEvents="none" style={[styles.bubbleWrap, { width: 94 * scale, left: (seatW / 2 - 47) * scale, bottom: seatH * scale + 3 * scale }]}>
+        <View style={[styles.bubble, { borderLeftColor: accentBar }]}>
+          <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{title}</Text>
+          {compactSeat ? null : (
+            <Text numberOfLines={1} style={{ color: subtitleColor, fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{subtitle}</Text>
+          )}
+        </View>
+        <View style={styles.bubbleTail} />
       </View>
     </Pressable>
   );
 });
 
-export const LobbyProjectRoom = memo(function LobbyProjectRoom({ width: roomWidth, title, agents, workspaceCount, hostLabel, theme, navigation, matching, live, officeStyle = "lab", now = Date.now() }: {
+export const LobbyProjectRoom = memo(function LobbyProjectRoom({
+  width: roomWidth,
+  title,
+  agents,
+  statuses,
+  workspaceCount,
+  hostLabel,
+  theme,
+  navigation,
+  matching,
+  live,
+  officeStyle = "lab",
+  now = Date.now(),
+}: {
   width?: number;
   officeStyle?: OfficeStyleId;
-  title: string; agents: readonly AgentRef[]; workspaceCount: number; hostLabel: string | null; theme: PluginTheme;
-  navigation: Navigation; matching: ReadonlySet<string>; live: AgentLiveMap; now?: number;
+  title: string;
+  agents: readonly AgentRef[];
+  statuses: ReadonlyMap<string, AgentStatusFilter>;
+  workspaceCount: number;
+  hostLabel: string | null;
+  theme: PluginTheme;
+  navigation: Navigation;
+  matching: ReadonlySet<string>;
+  live: AgentLiveMap;
+  now?: number;
 }) {
   const [viewportWidth, setViewportWidth] = useState(0);
   const width = viewportWidth || roomWidth || roomSize.width;
   const scale = width / roomSize.width;
-  const overflow = agents.slice(roomDesks.length);
+  const { placed, overflow, occupiedDesks } = assignRoomSeats(agents, statuses);
   const art = officeStyles[officeStyle];
   return (
     <View testID="lobby-project-room" style={[styles.room, { width: roomWidth ?? "100%", borderColor: theme.colors.border, backgroundColor: theme.colors.surface1 }]}>
@@ -140,14 +254,20 @@ export const LobbyProjectRoom = memo(function LobbyProjectRoom({ width: roomWidt
       <View style={[styles.viewport, { backgroundColor: art.backdrop }]} onLayout={({ nativeEvent }) => setViewportWidth(nativeEvent.layout.width)}>
         <View testID="project-room-scene" style={{ width, height: roomSize.height * scale }}>
           <Image source={hostOfficeBackgrounds[officeStyle].room} fadeDuration={0} resizeMode="stretch" accessible={false} style={StyleSheet.absoluteFill} />
-          {roomDesks.slice(agents.length).map(([u, v], index) => {
+          {roomDesks.map(([u, v], index) => {
+            if (occupiedDesks.has(index)) return null;
             const point = roomPoint(u, v);
-            return <View key={index} pointerEvents="none" style={[styles.seat, { left: (point.x - 20) * scale, top: (point.y - 44) * scale }]}>
-              <LabSprite tile="empty" scale={scale} />
-            </View>;
+            return (
+              <View key={index} pointerEvents="none" style={[styles.seat, { left: (point.x - 20) * scale, top: (point.y - 44) * scale }]}>
+                <LabDeskShadow scale={scale} />
+                <LabSprite tile="empty" scale={scale} />
+              </View>
+            );
           })}
-          {agents.slice(0, roomDesks.length).map((agent, index) => <RoomSeat key={agent.key} agent={agent} index={index} scale={scale}
-            theme={theme} matching={matching} live={live} now={now} navigation={navigation} />)}
+          {placed.map(({ agent, spot }) => (
+            <RoomSeat key={agent.key} agent={agent} spot={spot} scale={scale}
+              theme={theme} matching={matching} live={live} now={now} navigation={navigation} />
+          ))}
         </View>
       </View>
       {overflow.length > 0 ? (
@@ -168,8 +288,16 @@ const styles = StyleSheet.create({
   viewport: { backgroundColor: "#141b2b" },
   seat: { position: "absolute", borderRadius: 4 },
   emote: { position: "absolute" },
-  bubble: { position: "absolute", alignItems: "center", backgroundColor: "#fff8e8", borderColor: "#244556", borderWidth: 1, borderRadius: 3, paddingHorizontal: 3, paddingVertical: 1 },
-  name: { maxWidth: "100%", color: "#1f2a33", fontWeight: "700" },
+  bubbleWrap: { position: "absolute", alignItems: "center" },
+  bubble: {
+    width: "100%", alignItems: "center", backgroundColor: "rgba(255, 249, 236, 0.96)",
+    borderColor: "#223442", borderWidth: 1, borderLeftWidth: 3, borderRadius: 4,
+    paddingHorizontal: 4, paddingVertical: 1,
+  },
+  bubbleTail: {
+    width: 5, height: 3, backgroundColor: "#223442", borderBottomLeftRadius: 2, borderBottomRightRadius: 2,
+  },
+  name: { maxWidth: "100%", color: "#1c2630", fontWeight: "700" },
   overflow: { gap: 6, padding: 10 },
   overflowSeat: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 4, padding: 8, minHeight: 40 },
 });
