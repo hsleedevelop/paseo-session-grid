@@ -71,10 +71,11 @@ export function agentStatusFilter(agent: PluginAgentSnapshot, live: AgentLiveMap
   const pending = active?.pending.length ?? 0;
   if (pending > 0 || agent.attentionReason === "permission") return "waiting";
   if (agent.status === "error" || agent.attentionReason === "error") return "error";
+  // A finished parent turn can wait for a reply while provider subagents keep working.
+  if (agent.status === "idle" && active?.awaitingReplySince) return "waiting";
   // An agent waiting on its provider subagents is still working, as other Paseo boards show it.
   const subagents = active?.subagents.length ?? 0;
   if (agent.status === "running" || agent.status === "initializing" || subagents > 0) return "running";
-  if (agent.status === "idle" && active?.awaitingReplySince) return "waiting";
   if (agent.requiresAttention) return "finished";
   return agent.status === "closed" ? "closed" : "idle";
 }
