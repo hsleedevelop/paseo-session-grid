@@ -40,20 +40,12 @@ const SIZE = { width: 800, height: 454 };
 // Desks in a row sit 32 units apart vertically and the closest pair 89 apart across, so bubbles this wide do not overlap.
 const BUBBLE_WIDTH = 86;
 const MIN_WIDTH = 600;
-// Placed along upper walls / entry margins so zone tags never collide with desk speech bubbles.
-const rooms = {
-  "Studio": [64, 4, 34],
-  "Focus Area": [52, 198, 22],
-  "Lounge": [368, 12, 34],
-  "Coffee Bar": [392, 169, 17],
-  "Quiet Room": [379, 253, 17],
-} as const satisfies Record<string, Point>;
 
 // Layout coordinates share the projection used to draw the approved backdrop.
 const desks: readonly Position[] = [
-  ...([[55, 64], [119, 64], [182, 64], [119, 126], [182, 119]] as const).map(point => ({ room: "Studio", point, desk: true })),
+  ...([[55, 64], [119, 64], [182, 64], [119, 112], [182, 112]] as const).map(point => ({ room: "Studio", point, desk: true })),
   ...([[53, 267], [106, 251], [169, 251]] as const).map(point => ({ room: "Focus Area", point, desk: true })),
-  { room: "Studio", point: [76, 110], desk: true },
+  { room: "Studio", point: [76, 108], desk: true },
   { room: "Focus Area", point: [169, 283], desk: true },
 ];
 
@@ -267,7 +259,6 @@ export const AgentLab = memo(function AgentLab({ agents, project, matching, live
   const [viewportWidth, setViewportWidth] = useState(0);
   const width = Math.max(MIN_WIDTH, viewportWidth);
   const scale = width / SIZE.width;
-  const roomLabelSize = Math.max(9, Math.min(14, 7.5 * scale));
   const visible = (agent: LabAgent) => project === null || agent.project === project;
   const work = agents.filter(({ status }) => status === "running" || status === "waiting" || status === "error");
   const done = agents.filter(({ status }) => status === "finished");
@@ -305,10 +296,6 @@ export const AgentLab = memo(function AgentLab({ agents, project, matching, live
               </View>
             )
           ))}
-          {Object.entries(rooms).map(([name, point]) => {
-            const { x, y } = projectPoint(point, scale);
-            return <Text key={name} style={[styles.room, { left: x, top: y, fontSize: roomLabelSize, backgroundColor: art.sign, borderColor: art.accent }]}>{name}</Text>;
-          })}
           {shown.map(({ agent, position }) => (
             <LabSeat key={agent.ref.key} agent={agent} position={position} scale={scale}
               theme={theme} live={live} navigation={navigation} dimmed={!matching.has(agent.ref.key)} />
@@ -340,10 +327,6 @@ const styles = StyleSheet.create({
   viewport: { backgroundColor: "#141b2b", borderBottomLeftRadius: 6, borderBottomRightRadius: 6 },
   seat: { position: "absolute", borderRadius: 4 },
   emote: { position: "absolute", top: -1, right: 0 },
-  room: {
-    position: "absolute", color: "#fff3d9", backgroundColor: "#244556", borderColor: "#609e9f", borderWidth: 1,
-    paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 3, fontWeight: "700", transform: [{ translateX: "-50%" }],
-  },
   bubbleWrap: {
     position: "absolute", alignItems: "center", paddingBottom: 2,
   },

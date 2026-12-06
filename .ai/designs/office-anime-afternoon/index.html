@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e9eeeb">
+  <title>오후의 작업실 · Agent Office 시안</title>
+  <link rel="stylesheet" href="office.css">
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="identity"><span class="mark" aria-hidden="true">▦</span><span>Session Grid</span><span class="divider">/</span><span>Office</span></div>
+      <span class="preview-label">별도 디자인 미리보기</span>
+    </header>
+    <section class="heading" aria-labelledby="title">
+      <div><h1 id="title">오후의 작업실</h1><p>각자의 자리에서, 함께 만드는 중.</p></div>
+      <div class="floor-info"><span class="host-dot"></span><strong>Maple</strong><span>1층</span><span class="headcount">20개 세션</span></div>
+    </section>
+    <nav class="toolbar" aria-label="에이전트 상태 필터"><div id="filters" class="filters"></div><button id="reset" class="reset" type="button">전체 보기 <span aria-hidden="true">↺</span></button></nav>
+    <div class="scene-scroll" role="region" aria-label="오피스 평면도. 작은 화면에서는 좌우로 스크롤할 수 있습니다." tabindex="0">
+      <section class="scene" aria-label="4개 부서와 공용 휴게실에 배치된 에이전트 20개">
+        <img class="background" src="office-background.jpg" width="1536" height="1024" alt="큰 창으로 오후 햇빛이 들어오는 나무 바닥의 오피스. 네 개의 러그와 오른쪽 소파, 커피 코너가 있습니다.">
+        <div id="departments"></div><div id="stations"></div><div id="lounge"></div>
+        <span class="lounge-label">공용 휴게실 <span>2명 휴식 중</span></span>
+        <div class="scene-note"><span class="host-dot"></span>20개 세션 · 18명 책상 · 2명 휴식</div>
+      </section>
+    </div>
+    <div class="below-scene"><p id="filter-summary" aria-live="polite">20개 세션을 모두 보고 있습니다.</p><p>캐릭터를 선택하면 작업을 확인할 수 있습니다.</p></div>
+    <section class="inspector" aria-labelledby="selected-title" aria-live="polite">
+      <div class="selected-avatar" id="selected-avatar" aria-hidden="true"></div>
+      <div class="selected-main"><span id="selected-meta"></span><h2 id="selected-title"></h2><p id="selected-description"></p></div>
+      <span class="selected-status" id="selected-status"></span>
+    </section>
+    <footer><span>Concept B · Afternoon studio</span><span>합성 세션 데이터로 구성한 독립 시안</span></footer>
+  </main>
+  <script src="office.js"></script>
+</body>
+</html>

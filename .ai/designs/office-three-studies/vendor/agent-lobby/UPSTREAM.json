@@ -1,0 +1,16 @@
+{
+  "repository": "https://github.com/linhmh8/agent-lobby",
+  "commit": "411692e3b61dcd5d4c182279769e6e4d0776ec97",
+  "license_declared_in_package": "MIT",
+  "files": {
+    "vendor/agent-lobby/client/pixel/characters.ts": "ce6602722051135dc242d6d244c29ddc3938883e25671357de9b7f60885589de",
+    "vendor/agent-lobby/client/pixel/props.ts": "d95f15daff13bb1a778b02f1496741dedbecaf917fc8c990257477b96b4eebc9",
+    "vendor/agent-lobby/client/pixel/grid.ts": "ff0c2467bc22a45a8b1fd92b2af6698ff78df47e1ecc03d0485baa5c04c4dbab",
+    "vendor/agent-lobby/client/pixel/palette.ts": "a77ba8587d94c6c6827606be97a3138fc990310fce26cf0bf65f051d3e26d4b4",
+    "vendor/agent-lobby/client/pixel/color.ts": "4c7123c491d74880720c538b889e08cf73b8cd8dc0606b0e755713d694d853e3",
+    "vendor/agent-lobby/client/pixel/png.ts": "1307fd9ab0057bbbae24edb0c9b0007861494df1bcc067a003efeaefcce787ff",
+    "vendor/agent-lobby/client/pixel/lru.ts": "b2ed2a8a9511c0ffe3a50147994f6a7fce67e61624dd74057ea83a27fcbd47bf",
+    "vendor/agent-lobby/client/pixel/scale.ts": "5209c6880fa982b60e185fde6f8c6a084622cc9cf91fda19b49379ab16a7d6eb",
+    "vendor/agent-lobby/client/pixel/emotes.ts": "12b02efd5e2c69a3236090b0d173ad596b5fab45fce0af2e8ab65ea44626f255"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "source_commit": "411692e3b61dcd5d4c182279769e6e4d0776ec97",
+  "sprite_count": 66,
+  "atlas_width": 512,
+  "atlas_height": 256,
+  "atlas_bytes": 12220,
+  "atlas_sha256": "88adad2425bb12f2e2fbf5930c22ad3878ca8f784fccb379f496f814909d5997",
+  "pixel_match": "PASS: every packed pixel equals its upstream bitmap"
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>공용 오피스 · 작은 픽셀 시안</title>
+  <link rel="stylesheet" href="office.css">
+</head>
+<body>
+  <main>
+    <header class="header"><div class="brand"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z" fill="currentColor"/></svg><span>Session Grid</span><span class="slash">/</span><h1>Office</h1></div><div class="host"><i></i> Maple <span>20개 세션</span></div></header>
+    <nav class="projects" aria-label="프로젝트 선택"><span class="nav-label">프로젝트</span><div id="projects"></div></nav>
+    <nav class="statusbar" aria-label="상태 필터"><div id="filters"></div><span class="scale-label">작은 픽셀 오피스</span></nav>
+    <section class="office-frame" aria-label="공용 오피스">
+      <div class="room-heading"><span id="room-title">공용 오피스</span><span id="room-count">20명 · 책상 18 · 휴식 2</span></div>
+      <div class="scene-scroll" tabindex="0" role="region" aria-label="픽셀 오피스 평면도. 좁은 화면에서는 좌우로 스크롤하세요.">
+        <div id="scene" class="scene"><svg id="background" class="background" viewBox="0 0 480 240" role="img" aria-label="프로젝트 구획 없이 책상이 놓인 회청색 벽의 작은 픽셀 오피스. 오른쪽에 커피 코너와 소파가 있습니다." shape-rendering="crispEdges"></svg><div id="stations"></div><div id="lounge"></div></div>
+      </div>
+    </section>
+    <p class="hint" id="summary" aria-live="polite">전체 20개 세션을 보고 있습니다. 캐릭터를 눌러 작업을 확인하세요.</p>
+    <section class="detail" aria-live="polite" aria-labelledby="selected-title"><div id="selected-avatar" class="selected-avatar" aria-hidden="true"></div><div class="selected-copy"><div id="selected-meta" class="selected-meta"></div><h2 id="selected-title"></h2><p id="selected-description"></p></div><span id="selected-status" class="selected-status"></span></section>
+    <footer><span>독립 시안 · 합성 데이터</span><span>4개 프로젝트를 한 공간에서</span></footer>
+  </main>
+  <script src="office.js"></script>
+</body>
+</html>
