@@ -68,7 +68,7 @@ export function AgentTile(props: {
     name: w.title ?? w.name,
     kind: w.kind,
   }));
-  const tail = useAgentTail(agent, props.active && density !== "simple");
+  const tail = useAgentTail(agent, props.active && density !== "simple", snapshot?.status !== "closed");
 
   if (!snapshot) return null;
   const live = props.live.get(liveKey(agent.hostId, agent.id));

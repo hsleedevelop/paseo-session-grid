@@ -65,10 +65,9 @@ function applyItems(items: readonly TimelineItem[]): TailLine[] {
 }
 
 /**
- * The last timeline lines of one agent. Subscribes only while `active`; when inactive the last
- * lines stay on screen and nothing is observed.
+ * The last timeline lines of one agent. Fetches while `active` and streams live sessions only.
  */
-export function useAgentTail(agent: AgentRef, active: boolean): { lines: TailLine[]; error: string | null } {
+export function useAgentTail(agent: AgentRef, active: boolean, stream: boolean): { lines: TailLine[]; error: string | null } {
   const [state, setState] = useState<{ lines: TailLine[]; error: string | null }>({ lines: [], error: null });
 
   useEffect(() => {
@@ -111,13 +110,13 @@ export function useAgentTail(agent: AgentRef, active: boolean): { lines: TailLin
     };
 
     void loadTail();
-    const unsubscribe = timeline.subscribe(onEvent);
+    const unsubscribe = stream ? timeline.subscribe(onEvent) : undefined;
     return () => {
       disposed = true;
       if (flushTimer) clearTimeout(flushTimer);
-      unsubscribe();
+      unsubscribe?.();
     };
-  }, [agent.hostId, agent.id, active]);
+  }, [agent.hostId, agent.id, active, stream]);
 
   return state;
 }

@@ -1,17 +1,22 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
-export type StatusFilter = "waiting" | "running" | "finished" | "error" | "idle" | "terminal";
+export type StatusFilter = "waiting" | "running" | "finished" | "error" | "idle" | "closed" | "terminal";
 export type AgentStatusFilter = Exclude<StatusFilter, "terminal">;
-export type RadioStatus = Exclude<AgentStatusFilter, "idle">;
+export type RadioStatus = Exclude<AgentStatusFilter, "idle" | "closed">;
 export type Density = "simple" | "standard" | "detailed";
 
-/** The status radio (chats only; terminals have no agent status). Idle is a separate toggle. */
+/** Idle and Closed are separate toggles alongside the status radio. */
 export const STATUS_FILTERS: readonly RadioStatus[] = ["waiting", "running", "finished", "error"];
 
-/** The radio picks among the four statuses (null = all); idle sessions are added on top when `showIdle` is on. */
-export function statusVisible(selected: RadioStatus | null, showIdle: boolean, status: AgentStatusFilter): boolean {
-  if (status === "idle") return showIdle;
+/** Idle and Closed can each be added to any selection, including All (null). */
+export function statusVisible(
+  selected: RadioStatus | null,
+  toggles: { showIdle: boolean; showClosed: boolean },
+  status: AgentStatusFilter,
+): boolean {
+  if (status === "idle") return toggles.showIdle;
+  if (status === "closed") return toggles.showClosed;
   return selected === null || selected === status;
 }
 
@@ -36,6 +41,7 @@ export const STATUS_LABEL: Record<StatusFilter, string> = {
   finished: "Finished",
   error: "Error",
   idle: "Idle",
+  closed: "Closed",
   terminal: "Terminal",
 };
 
@@ -45,28 +51,35 @@ export const DENSITY_LABEL: Record<Density, string> = {
   detailed: "Detailed",
 };
 
-/** Agents the grid can show at all: open, user-facing sessions. */
-export function isGridAgent(agent: PluginAgentSnapshot): boolean {
-  return !agent.background && agent.status !== "closed";
+/** User-facing sessions, including closed conversations that still need attention. */
+export function isGridAgent(agent: PluginAgentSnapshot, includeClosed = false): boolean {
+  return !agent.background && (
+    includeClosed ||
+    agent.status !== "closed" ||
+    agent.requiresAttention ||
+    agent.attentionReason === "permission" ||
+    agent.attentionReason === "error"
+  );
 }
 
 /**
- * Each agent belongs to exactly one chip. Waiting (an approval is pending) wins, because the agent
- * cannot continue without the user; Finished is a completed turn the user has not opened yet.
+ * Snapshot attention survives runtime shutdown. Live approvals and subagents only apply while
+ * the runtime is open. Finished is a completed turn the user has not opened yet.
  */
 export function agentStatusFilter(agent: PluginAgentSnapshot, live: AgentLiveMap): AgentStatusFilter {
-  const pending = live.get(liveKey(agent.hostId, agent.id))?.pending.length ?? 0;
+  const active = agent.status === "closed" ? undefined : live.get(liveKey(agent.hostId, agent.id));
+  const pending = active?.pending.length ?? 0;
   if (pending > 0 || agent.attentionReason === "permission") return "waiting";
   if (agent.status === "error" || agent.attentionReason === "error") return "error";
   // An agent waiting on its provider subagents is still working, as other Paseo boards show it.
-  const subagents = live.get(liveKey(agent.hostId, agent.id))?.subagents.length ?? 0;
+  const subagents = active?.subagents.length ?? 0;
   if (agent.status === "running" || agent.status === "initializing" || subagents > 0) return "running";
   if (agent.requiresAttention) return "finished";
-  return "idle";
+  return agent.status === "closed" ? "closed" : "idle";
 }
 
-/** Status sort order; terminals without a status sort after idle chats. */
-export const STATUS_RANK: Record<AgentStatusFilter, number> = { waiting: 0, error: 1, running: 2, finished: 3, idle: 4 };
+/** Status sort order; terminals without a status sort between Idle and Closed. */
+export const STATUS_RANK: Record<AgentStatusFilter, number> = { waiting: 0, error: 1, running: 2, finished: 3, idle: 4, closed: 6 };
 export const NO_STATUS_RANK = 5;
 const ORDER = STATUS_RANK;
 
@@ -74,7 +87,7 @@ const byRecent = (left: PluginAgentSnapshot, right: PluginAgentSnapshot) =>
   right.lastActivityAt.localeCompare(left.lastActivityAt);
 
 /**
- * Status: waiting, errors, running, finished, idle, most recent first within each.
+ * Status: waiting, errors, running, finished, idle, closed, most recent first within each.
  * Recent: last activity. Created: newest first. Name: title, A to Z.
  */
 export function compareAgents(sort: SortKey, live: AgentLiveMap) {

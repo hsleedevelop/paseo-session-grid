@@ -8,9 +8,19 @@ Simple, Standard and Detailed change how much a card shows. Simple keeps the tit
 
 ## Filters
 
-The bar at the top picks one host or all of them, chats or terminals, main sessions or subagents, and one status. Idle sessions are hidden until you turn on the Idle chip, which adds them to whatever status is selected. You can also filter by provider, sort by status, recent activity, creation time or name, and group cards by project or host. Search matches titles, projects, workspaces, branches, models, labels and hosts, and the recent conversation of each chat (its last 200 timeline items). Your choices are kept on each device.
+The bar at the top picks one host or all of them, chats or terminals, main sessions or subagents, and one status. The Idle and Closed chips each add sessions to the selected status and start off. Closed shows saved conversations whose runtime has stopped. A closed conversation with an unread completion still appears under Finished. You can also filter by provider, sort by status, recent activity, creation time or name, and group cards by project or host. Search matches titles, projects, workspaces, branches, models, labels and hosts, and the recent conversation of each chat (its last 200 timeline items). Your choices are kept on each device.
 
 The Session grid row in the sidebar shows how many sessions are waiting, running and finished, and pressing a count opens the grid filtered to that status.
+
+## Lobby floors
+
+Open **Show Lobby → Rooms** for one room per workspace, headed by the workspace name with its project, branch and host. Each agent has a desk showing its provider and status, and keeps it when its status or the current search/filter changes. Choose a desk to open its session.
+
+Open **Show Lobby → Floors** to see Agent Lab, with one floor per connected host. The project chips show all sessions or a single project while keeping the floor layout in place. Running, Waiting, and Error sessions use Studio or Focus Area. Finished sessions appear in Coffee Bar or Lounge, and Idle sessions appear in Lounge or Quiet Room. **More sessions** lists sessions that do not fit in the scene. Each character shows its session name above it, and Running, Waiting and Error sessions add what they are doing: the latest tool call or message, the approval being asked for, or the error. Choose a character or list row to open its session.
+
+The grid remembers on each device whether you last had the grid, Rooms or Floors open.
+
+The sprite art uses the [agent-lobby pixel renderer](https://github.com/linhmh8/agent-lobby/tree/411692e3b61dcd5d4c182279769e6e4d0776ec97/client/pixel).
 
 ## Terminal status
 
@@ -22,6 +32,6 @@ Idle chat cards have Archive and Delete, and terminal cards have Close. Each ask
 
 ## Data and limits
 
-The grid reads session lists, timelines, terminal screens and pending approvals from each connected host through the Paseo app's own connections, and sends nothing outside Paseo. While the grid is open it subscribes to visible chats and reads visible terminals once a second. Pending approvals are checked every two seconds while the grid or the sidebar row is shown. Terminal output is polled, not streamed. Subagents that started before the app connected appear when they next produce output.
+The grid reads session lists, timelines, terminal screens and pending approvals from each connected host through the Paseo app's own connections, and sends nothing outside Paseo. While the grid is open it subscribes to visible chats with live runtimes, fetches closed chat previews from the saved timeline and reads visible terminals once a second. Pending approvals are checked every two seconds while the grid or the sidebar row is shown. Terminal output is polled, not streamed. Subagents that started before the app connected appear when they next produce output.
 
 Requires Paseo 0.19.1 or later on the app and on each host.
