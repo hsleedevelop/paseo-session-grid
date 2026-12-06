@@ -14,9 +14,11 @@ The Session grid row in the sidebar shows how many sessions are waiting, running
 
 ## Lobby floors
 
-Open **Show Lobby → Rooms** for one room per workspace, headed by the workspace name with its project, branch and host. Each agent has a desk showing its provider and status, and keeps it when its status or the current search/filter changes. Choose a desk to open its session.
+Open **Show Lobby → Rooms** for one quarter-view pixel office per project, using the same Agent Lab art and palette as Floors. Workspaces and branches sharing the same SDK project ref share a room; projects with the same name or on different hosts stay separate. Each agent keeps its desk when its status or the current search/filter changes. Sessions without workspace metadata remain in a temporary workspace room until metadata arrives. Choose a desk to open its session. Six desks fit in each room; **More sessions** keeps additional sessions accessible. Two rooms fit on each row. In Rooms and Floors, characters type, shift or nod in place, following the system’s reduced motion setting.
 
 Open **Show Lobby → Floors** to see Agent Lab, with one floor per connected host. The project chips show all sessions or a single project while keeping the floor layout in place. Running, Waiting, and Error sessions use Studio or Focus Area. Finished sessions appear in Coffee Bar or Lounge, and Idle sessions appear in Lounge or Quiet Room. **More sessions** lists sessions that do not fit in the scene. Each character shows its session name above it, and Running, Waiting and Error sessions add what they are doing: the latest tool call or message, the approval being asked for, or the error. Choose a character or list row to open its session.
+
+Floors and their project Rooms share a host style: Lab, wine-walled Retro or brass-walled Hotel. Styles use saved host IDs and do not change when filtering hosts, selecting a project or switching views. Up to three hosts receive distinct styles; additional hosts reuse the palette pool. Selecting a project keeps its existing Floor seats and fills seats vacated by other projects before using **More sessions**. Search and status filters keep dimming sessions in place.
 
 The grid remembers on each device whether you last had the grid, Rooms or Floors open.
 

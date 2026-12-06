@@ -336,7 +336,6 @@ export function GridScreen({ theme, layout, navigation, params, host }: PluginSc
           {lobbyLayout === "rooms" ? (
             <LobbyView
               theme={theme}
-              compact={layout.compact}
               navigation={navigation}
               hostIds={queryHosts}
               hostLabel={hostLabel}

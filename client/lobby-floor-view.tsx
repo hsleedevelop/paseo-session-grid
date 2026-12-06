@@ -7,6 +7,7 @@ import { AgentLab, type LabAgent } from "./agent-lab";
 import { Chip } from "./chip";
 import { agentStatusFilter, isGridAgent, type AgentStatusFilter } from "./filters";
 import { compareLobbySeats } from "./lobby-floor-model";
+import { officeStyles, useHostOfficeStyles } from "./host-office-style";
 import { statusColor } from "./palette";
 import type { AgentLiveMap } from "./use-host-agents";
 
@@ -31,6 +32,7 @@ const PROJECT_PREFIX = "lab/project/";
 
 export function LobbyFloorView({ theme, navigation, hostIds, hostLabel, matchingAgents, live, searching }: LobbyFloorViewProps) {
   const { colors } = theme;
+  const hostStyles = useHostOfficeStyles();
   const [project, setProject] = useState<string | null>(null);
   const projectGroups = useWorkspaces({
     hosts: hostIds,
@@ -103,12 +105,13 @@ export function LobbyFloorView({ theme, navigation, hostIds, hostLabel, matching
   ));
 
   const renderFloor = useCallback(({ item }: { item: Floor }) => {
+    const officeStyle = hostStyles.get(item.hostId) ?? "lab";
     const agents = selected === null ? item.agents : item.agents.filter(agent => agent.project === selected);
     const waiting = agents.filter(agent => agent.status === "waiting").length;
     const errors = agents.filter(agent => agent.status === "error").length;
     return (
       <View style={styles.floor}>
-        <View style={[styles.floorHeader, { backgroundColor: colors.surface2, borderColor: colors.accent }]}>
+        <View style={[styles.floorHeader, { backgroundColor: colors.surface2, borderColor: officeStyles[officeStyle].accent }]}>
           <Text accessibilityRole="header" numberOfLines={1} style={[styles.hostName, { color: colors.foreground }]}>{hostLabel(item.hostId)}</Text>
           <View style={styles.counts}>
             <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{agents.length} {agents.length === 1 ? "agent" : "agents"}</Text>
@@ -116,10 +119,10 @@ export function LobbyFloorView({ theme, navigation, hostIds, hostLabel, matching
             {errors > 0 ? <Text style={[styles.signal, { color: statusColor(theme, "error") }]}>{errors} {errors === 1 ? "error" : "errors"}</Text> : null}
           </View>
         </View>
-        <AgentLab agents={item.agents} project={selected} matching={matching} live={live} theme={theme} navigation={navigation} />
+        <AgentLab agents={item.agents} project={selected} matching={matching} live={live} theme={theme} navigation={navigation} officeStyle={officeStyle} />
       </View>
     );
-  }, [colors, hostLabel, live, matching, navigation, selected, theme]);
+  }, [colors, hostLabel, hostStyles, live, matching, navigation, selected, theme]);
 
   if (floors.length === 0) {
     return <Text style={[styles.notice, { color: colors.foregroundMuted }]}>No open agents on the selected hosts.</Text>;

@@ -2,15 +2,17 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useAgent, type AgentRef, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { memo, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { labAtlas, labAtlasSize, labBackground, labSprites } from "./agent-lab-art";
+import { labSprites } from "./agent-lab-art";
+import { hostOfficeBackgrounds } from "./host-office-art";
+import { officeStyles, type OfficeStyleId } from "./host-office-style";
 import { STATUS_LABEL, STATUS_RANK, type AgentStatusFilter } from "./filters";
+import { LabCharacter, LabSprite, labLookIndex, type LabTile } from "./lab-sprite";
 import { statusColor } from "./palette";
 import { useAgentTail } from "./use-agent-tail";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
 export type LabAgent = { ref: AgentRef; project: string; status: AgentStatusFilter };
 
-type Tile = keyof typeof labSprites;
 type Point = readonly [number, number, number?];
 type Position = { room: string; point: Point; desk?: boolean };
 type Navigation = PluginScreenProps["navigation"];
@@ -39,13 +41,31 @@ const loungeSofa = [344, 73] as const;
 const resting: readonly Position[] = [
   { room: "Lounge", point: [344, 73, 4] },
   { room: "Quiet Room", point: [363, 288, 8] },
+  { room: "Lounge", point: [317, 28] },
+  { room: "Quiet Room", point: [300, 274, 11] },
 ];
 const completed: readonly Position[] = [
   { room: "Coffee Bar", point: [327, 184] },
   { room: "Lounge", point: [274, 72] },
+  { room: "Coffee Bar", point: [282, 190] },
 ];
 
-const emotes: Record<AgentStatusFilter, Tile> = {
+// Keep globally assigned seats fixed, then use seats vacated by other projects.
+// Search/status filters only dim people; they never participate in placement.
+function placeAgents(agents: readonly LabAgent[], positions: readonly Position[], project: string | null) {
+  const visible = (agent: LabAgent) => project === null || agent.project === project;
+  const placed = agents.slice(0, positions.length)
+    .map((agent, index) => ({ agent, position: positions[index] })).filter(({ agent }) => visible(agent));
+  const occupied = new Set(placed.map(({ position }) => position));
+  const vacancies = positions.filter(position => !occupied.has(position));
+  const remaining = agents.slice(positions.length).filter(visible);
+  return {
+    placed: [...placed, ...remaining.slice(0, vacancies.length).map((agent, index) => ({ agent, position: vacancies[index] }))],
+    overflow: remaining.slice(vacancies.length),
+  };
+}
+
+const emotes: Record<AgentStatusFilter, LabTile> = {
   waiting: "alert", running: "thinking", finished: "check", error: "fail", idle: "zzz", closed: "zzz",
 };
 
@@ -53,27 +73,7 @@ function projectPoint([u, v, lift = 0]: Point, scale: number) {
   return { x: (342 + u - v) * scale, y: (70 + Math.round((u + v) / 2) - lift) * scale };
 }
 
-function lookIndex(key: string) {
-  let value = 0;
-  for (let index = 0; index < key.length; index++) value = Math.imul(value, 31) + key.charCodeAt(index);
-  return (value >>> 0) % 8;
-}
-
-const LabSprite = memo(function LabSprite({ tile, scale }: { tile: Tile; scale: number }) {
-  const { x, y, w, h } = labSprites[tile];
-  return (
-    <View accessible={false} aria-hidden pointerEvents="none" style={{ width: w * scale, height: h * scale, overflow: "hidden" }}>
-      <Image
-        source={labAtlas}
-        fadeDuration={0}
-        resizeMode="stretch"
-        style={{ position: "absolute", left: -x * scale, top: -y * scale, width: labAtlasSize * scale, height: labAtlasSize * scale }}
-      />
-    </View>
-  );
-});
-
-function anchored(tile: Tile, point: Point, scale: number) {
+function anchored(tile: LabTile, point: Point, scale: number) {
   const { w, h } = labSprites[tile];
   const { x, y } = projectPoint(point, scale);
   return { left: x - w * scale / 2, top: y - h * scale };
@@ -105,7 +105,8 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, navigatio
   }
 
   const pose = position.desk ? status : status === "idle" ? "resting" : "standing";
-  const tile = `${pose}${lookIndex(ref.key)}` as Tile;
+  const look = labLookIndex(ref.key);
+  const tile = `${pose}${look}` as LabTile;
   return (
     <Pressable
       accessibilityRole="button"
@@ -117,7 +118,7 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, navigatio
         opacity: dimmed ? 0.42 : pressed ? 0.72 : 1,
       }]}
     >
-      <LabSprite tile={tile} scale={scale} />
+      <LabCharacter tile={tile} scale={scale} status={status} look={look} />
       <View pointerEvents="none" style={styles.emote}><LabSprite tile={emotes[status]} scale={scale} /></View>
     </Pressable>
   );
@@ -151,7 +152,7 @@ const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live,
   const activity = useActivity(agent, live);
   if (!title) return null;
   const pose = position.desk ? agent.status : agent.status === "idle" ? "resting" : "standing";
-  const tile = `${pose}${lookIndex(agent.ref.key)}` as Tile;
+  const tile = `${pose}${labLookIndex(agent.ref.key)}` as LabTile;
   const { left, top } = anchored(tile, position.point, scale);
   const sprite = labSprites[tile];
   const width = BUBBLE_WIDTH * scale;
@@ -173,45 +174,48 @@ const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live,
   );
 });
 
-export const AgentLab = memo(function AgentLab({ agents, project, matching, live, theme, navigation }: {
+export const AgentLab = memo(function AgentLab({ agents, project, matching, live, theme, navigation, officeStyle = "lab" }: {
   agents: readonly LabAgent[];
   project: string | null;
   matching: ReadonlySet<string>;
   live: AgentLiveMap;
   theme: PluginTheme;
   navigation: Navigation;
+  officeStyle?: OfficeStyleId;
 }) {
   const [viewportWidth, setViewportWidth] = useState(0);
   const width = Math.max(MIN_WIDTH, viewportWidth);
   const scale = width / SIZE.width;
+  const roomLabelSize = Math.max(9, Math.min(14, 7.5 * scale));
   const visible = (agent: LabAgent) => project === null || agent.project === project;
   const work = agents.filter(({ status }) => status === "running" || status === "waiting" || status === "error");
   const done = agents.filter(({ status }) => status === "finished");
   const idle = agents.filter(({ status }) => status === "idle");
-  const placed = [
-    ...work.slice(0, desks.length).map((agent, index) => ({ agent, position: desks[index] })),
-    ...done.slice(0, completed.length).map((agent, index) => ({ agent, position: completed[index] })),
-    ...idle.slice(0, resting.length).map((agent, index) => ({ agent, position: resting[index] })),
-  ];
-  const overflow = [...work.slice(desks.length), ...done.slice(completed.length), ...idle.slice(resting.length),
+  const workingSeats = placeAgents(work, desks, project);
+  const finishedSeats = placeAgents(done, completed, project);
+  const idleSeats = placeAgents(idle, resting, project);
+  const placed = [...workingSeats.placed, ...finishedSeats.placed, ...idleSeats.placed];
+  const occupiedDesks = new Set(workingSeats.placed.map(({ position }) => position));
+  const overflow = [...workingSeats.overflow, ...finishedSeats.overflow, ...idleSeats.overflow,
     ...agents.filter(({ status }) => status === "closed")].filter(visible);
   overflow.sort((left, right) => STATUS_RANK[left.status] - STATUS_RANK[right.status]);
   const shown = placed.filter(({ agent }) => visible(agent)).sort((left, right) =>
     projectPoint(left.position.point, 1).y - projectPoint(right.position.point, 1).y,
   );
+  const art = officeStyles[officeStyle];
 
   return (
     <View onLayout={({ nativeEvent }) => setViewportWidth(Math.floor(nativeEvent.layout.width))}>
       <ScrollView horizontal showsHorizontalScrollIndicator={viewportWidth < MIN_WIDTH}
-        scrollEnabled={viewportWidth < MIN_WIDTH} keyboardShouldPersistTaps="handled" style={styles.viewport}>
+        scrollEnabled={viewportWidth < MIN_WIDTH} keyboardShouldPersistTaps="handled" style={[styles.viewport, { backgroundColor: art.backdrop }]}>
         <View testID="agent-lab-scene" style={{ width, height: SIZE.height * scale }}>
-          <Image source={labBackground} fadeDuration={0} resizeMode="stretch" accessibilityIgnoresInvertColors
+          <Image source={hostOfficeBackgrounds[officeStyle].floor} fadeDuration={0} resizeMode="stretch" accessibilityIgnoresInvertColors
             accessible={false} style={StyleSheet.absoluteFill} />
           <View pointerEvents="none" style={[styles.seat, anchored("sofa", loungeSofa, scale)]}>
             <LabSprite tile="sofa" scale={scale} />
           </View>
           {desks.slice(0, Math.max(8, Math.min(work.length, desks.length))).map((desk, index) => (
-            work[index] && visible(work[index]) ? null : (
+            occupiedDesks.has(desk) ? null : (
               <View key={index} pointerEvents="none" style={[styles.seat, anchored("empty", desk.point, scale)]}>
                 <LabSprite tile="empty" scale={scale} />
               </View>
@@ -219,7 +223,7 @@ export const AgentLab = memo(function AgentLab({ agents, project, matching, live
           ))}
           {Object.entries(rooms).map(([name, point]) => {
             const { x, y } = projectPoint(point, scale);
-            return <Text key={name} style={[styles.room, { left: x, top: y, fontSize: Math.max(9, 10 * scale) }]}>{name}</Text>;
+            return <Text key={name} style={[styles.room, { left: x, top: y, fontSize: roomLabelSize, backgroundColor: art.sign, borderColor: art.accent }]}>{name}</Text>;
           })}
           {shown.map(({ agent, position }) => (
             <LabSeat key={agent.ref.key} agent={agent} position={position} scale={scale}
