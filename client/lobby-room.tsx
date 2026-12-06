@@ -25,7 +25,7 @@ import {
   runningActivityText,
   waitingActivityText,
 } from "./lobby-flavor";
-import { roomCafeSpots, roomDesks, roomLoungeSpots, roomPoint, roomSize } from "./lobby-room-art";
+import { roomDesks, roomLoungeSpots, roomPoint, roomSize } from "./lobby-room-art";
 import { statusColor, withAlpha } from "./palette";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
@@ -33,7 +33,9 @@ type Navigation = PluginScreenProps["navigation"];
 
 type RoomSpot = {
   point: readonly [number, number, number?];
-  zone: "desk" | "cafe" | "lounge";
+  zone: "desk" | "lounge";
+  room?: "Lounge" | "Quiet Room";
+  poseHint?: "lying" | "stretching";
   deskIndex?: number;
 };
 
@@ -48,16 +50,29 @@ function assignRoomSeats(agents: readonly AgentRef[], statuses: ReadonlyMap<stri
   const overflow: RoomPlacement[] = [];
   const occupiedDesks = new Set<number>();
   let deskCursor = 0;
-  let cafeCursor = 0;
   let loungeCursor = 0;
 
+  // Give idle agents priority on the four resting spots (right sofa, left cot, right beanbag, left massage chair).
+  const nonIdle: { agent: AgentRef; status: AgentStatusFilter }[] = [];
   for (const agent of agents) {
     const status = statuses.get(agent.key) ?? "idle";
-    if (status === "finished" && cafeCursor < roomCafeSpots.length) {
-      placed.push({ agent, status, spot: { point: roomCafeSpots[cafeCursor++], zone: "cafe" } });
-    } else if (status === "idle" && loungeCursor < roomLoungeSpots.length) {
-      placed.push({ agent, status, spot: { point: roomLoungeSpots[loungeCursor++], zone: "lounge" } });
-    } else if (status !== "idle" && deskCursor < roomDesks.length) {
+    if (status === "idle") {
+      if (loungeCursor < roomLoungeSpots.length) {
+        const slot = roomLoungeSpots[loungeCursor++];
+        placed.push({ agent, status, spot: { point: slot.point, zone: "lounge", room: slot.room, poseHint: "poseHint" in slot ? slot.poseHint : undefined } });
+      } else {
+        overflow.push({ agent, status });
+      }
+    } else {
+      nonIdle.push({ agent, status });
+    }
+  }
+
+  for (const { agent, status } of nonIdle) {
+    if (status === "finished" && loungeCursor < roomLoungeSpots.length) {
+      const slot = roomLoungeSpots[loungeCursor++];
+      placed.push({ agent, status, spot: { point: slot.point, zone: "lounge", room: slot.room } });
+    } else if (deskCursor < roomDesks.length) {
       const idx = deskCursor++;
       occupiedDesks.add(idx);
       placed.push({ agent, status, spot: { point: roomDesks[idx], zone: "desk", deskIndex: idx } });
@@ -87,7 +102,7 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
   const liveEntry = live.get(liveKey(agent.hostId, agent.id));
   const subagents = liveEntry?.subagents ?? [];
   const internLabel = subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}` : null;
-  const zoneName = spot?.zone === "cafe" ? "Coffee Bar" : spot?.zone === "lounge" ? "Lounge" : null;
+  const zoneName = spot?.room ?? (spot?.zone === "lounge" ? "Lounge" : null);
   const label = [title, STATUS_LABEL[status], internLabel, zoneName, workspace, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
   const press = () => navigation?.openAgent({ agentId: agent.id, serverId: agent.hostId });
 
@@ -110,8 +125,8 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
   const point = roomPoint(u, v, lift);
   const look = labLookIndex(agent.key);
   const atDesk = spot.zone === "desk" && (status === "running" || status === "waiting" || status === "error");
-  const roomHint = spot.zone === "cafe" ? "Coffee Bar" : spot.zone === "lounge" ? "Lounge" : undefined;
-  const pose = lobbyPose(status, { atDesk, room: roomHint, key: agent.key });
+  const roomHint = spot.room ?? (spot.zone === "lounge" ? "Lounge" : undefined);
+  const pose = lobbyPose(status, { atDesk, room: roomHint, key: agent.key, poseHint: spot.poseHint });
   const sprite = `${pose}${look}` as LabTile;
   const spriteInfo = labSprites[sprite];
   const emote = lobbyEmote(status, { room: roomHint, hasPending: (liveEntry?.pending.length ?? 0) > 0, key: agent.key });

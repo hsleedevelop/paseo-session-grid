@@ -279,40 +279,40 @@ function drawIsoSofa(u, v, mode = 'lab') {
   return art;
 }
 
-function drawCot() {
+function drawCot(du = 0, dv = 0) {
   // Folding legs, a pale pillow and a folded blanket keep the small silhouette legible.
-  let art = groundShadow(272, 256, 339, 290, 0.3);
-  art += surface(274, 258, 337, 287, '#4b434b');
+  let art = groundShadow(272 + du, 256 + dv, 339 + du, 290 + dv, 0.3);
+  art += surface(274 + du, 258 + dv, 337 + du, 287 + dv, '#4b434b');
   for (const u of [279, 330]) {
-    art += stroke(floorPoint(u, 263, 7), floorPoint(u + 3, 282), '#343a43', 2);
-    art += stroke(floorPoint(u, 281, 7), floorPoint(u + 2, 262), '#4a4b4e', 2);
+    art += stroke(floorPoint(u + du, 263 + dv, 7), floorPoint(u + 3 + du, 282 + dv), '#343a43', 2);
+    art += stroke(floorPoint(u + du, 281 + dv, 7), floorPoint(u + 2 + du, 262 + dv), '#4a4b4e', 2);
   }
-  art += surface(275, 260, 335, 285, '#454d53', 8);
-  art += face(275, 285, 335, 285, 6, 9, '#5b6870');
-  art += face(335, 260, 335, 285, 6, 9, '#3c4e56');
-  art += surface(277, 261, 333, 283, '#d6c9aa', 10);
-  art += surface(280, 264, 294, 280, '#f4e7c9', 12);
-  art += stroke(floorPoint(281, 280, 12), floorPoint(292, 280, 12), '#b9a88d');
-  art += surface(302, 261, 333, 283, '#718a91', 11);
-  art += surface(302, 261, 306, 283, '#9eb0aa', 12);
-  art += face(318, 283, 331, 283, 7, 11, '#546b76');
+  art += surface(275 + du, 260 + dv, 335 + du, 285 + dv, '#454d53', 8);
+  art += face(275 + du, 285 + dv, 335 + du, 285 + dv, 6, 9, '#5b6870');
+  art += face(335 + du, 260 + dv, 335 + du, 285 + dv, 6, 9, '#3c4e56');
+  art += surface(277 + du, 261 + dv, 333 + du, 283 + dv, '#d6c9aa', 10);
+  art += surface(280 + du, 264 + dv, 294 + du, 280 + dv, '#f4e7c9', 12);
+  art += stroke(floorPoint(281 + du, 280 + dv, 12), floorPoint(292 + du, 280 + dv, 12), '#b9a88d');
+  art += surface(302 + du, 261 + dv, 333 + du, 283 + dv, '#718a91', 11);
+  art += surface(302 + du, 261 + dv, 306 + du, 283 + dv, '#9eb0aa', 12);
+  art += face(318 + du, 283 + dv, 331 + du, 283 + dv, 7, 11, '#546b76');
   return art;
 }
 
-function drawMassageChair() {
-  let art = groundShadow(345, 269, 382, 307, 0.3);
-  art += surface(347, 270, 379, 305, '#4c4956');
-  art += block(349, 271, 378, 295, 8, ['#555969', '#333d4b', '#293744']);
-  art += block(349, 271, 378, 277, 23, ['#647789', '#475667', '#2e3d4c']);
-  art += face(354, 277, 373, 277, 9, 21, '#5e7480');
-  art += face(358, 277, 369, 277, 18, 22, '#8c9698');
-  art += surface(354, 278, 372, 292, '#627782', 8);
-  art += block(349, 278, 354, 293, 13, ['#737f88', '#495c69', '#384d58']);
-  art += block(372, 278, 378, 294, 13, ['#737f88', '#495c69', '#384d58']);
-  art += surface(373, 283, 377, 289, '#26333e', 14);
-  art += surface(374, 284, 376, 287, '#80d0bc', 14);
-  art += block(354, 293, 373, 304, 6, ['#677b85', '#435661', '#354b57']);
-  for (const u of [356, 365]) art += surface(u, 295, u + 6, 302, '#293d48', 7);
+function drawMassageChair(du = 0, dv = 0) {
+  let art = groundShadow(345 + du, 269 + dv, 382 + du, 307 + dv, 0.3);
+  art += surface(347 + du, 270 + dv, 379 + du, 305 + dv, '#4c4956');
+  art += block(349 + du, 271 + dv, 378 + du, 295 + dv, 8, ['#555969', '#333d4b', '#293744']);
+  art += block(349 + du, 271 + dv, 378 + du, 277 + dv, 23, ['#647789', '#475667', '#2e3d4c']);
+  art += face(354 + du, 277 + dv, 373 + du, 277 + dv, 9, 21, '#5e7480');
+  art += face(358 + du, 277 + dv, 369 + du, 277 + dv, 18, 22, '#8c9698');
+  art += surface(354 + du, 278 + dv, 372 + du, 292 + dv, '#627782', 8);
+  art += block(349 + du, 278 + dv, 354 + du, 293 + dv, 13, ['#737f88', '#495c69', '#384d58']);
+  art += block(372 + du, 278 + dv, 378 + du, 294 + dv, 13, ['#737f88', '#495c69', '#384d58']);
+  art += surface(373 + du, 283 + dv, 377 + du, 289 + dv, '#26333e', 14);
+  art += surface(374 + du, 284 + dv, 376 + du, 287 + dv, '#80d0bc', 14);
+  art += block(354 + du, 293 + dv, 373 + du, 304 + dv, 6, ['#677b85', '#435661', '#354b57']);
+  for (const u of [356, 365]) art += surface(u + du, 295 + dv, u + 6 + du, 302 + dv, '#293d48', 7);
   return art;
 }
 
@@ -618,6 +618,7 @@ if (document.body.dataset.study === 'compare') {
     wallWindow, windowLightShaft, drawZone, placedSprite,
     lampGlowDef, readingLamp, readingLampGlow, readingLampBody,
     drawIsoBookshelf, drawIsoArchive, drawIsoSofa,
+    drawCot, drawMassageChair,
   };
   return;
 }
