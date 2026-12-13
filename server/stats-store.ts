@@ -1,5 +1,4 @@
-import type { PaseoApi } from "@getpaseo/client";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +30,8 @@ type ApprovalRecord = { t: "req"; agentId: string; id: string; at: string } | { 
 /** [timestamp, tool name, status, skill name] */
 type ToolRow = [string, string, string, string | null];
 type AgentIndex = { updatedAt: string; prompts: string[]; tools: ToolRow[] };
+/** From the plugin SDK: a git install resolves only declared packages, and @getpaseo/client is not one. */
+type PaseoApi = PluginHandlerContext["paseo"];
 type AgentMeta = StatsSummary["agents"][number] & { lastUserMessageAt: string | null };
 
 const DATA_DIR = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "plugin-data", "grid-view");
