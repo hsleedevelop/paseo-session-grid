@@ -69,7 +69,10 @@ function usePrefs() {
   return [prefs, update] as const;
 }
 
-export function StatsScreen({ theme, navigation, host }: PluginScreenProps) {
+export function StatsScreen(props: PluginScreenProps) {
+  const { theme, navigation, host } = props;
+  // Newer apps pass openScreen to screens; 0.19.1's types do not, so hide Show Grid without it.
+  const openScreen = (props as { openScreen?: (input: { screenId: string }) => void }).openScreen;
   const { colors } = theme;
   const [prefs, setPrefs] = usePrefs();
   const fetchStats = useRpc(statsRpc);
@@ -126,6 +129,15 @@ export function StatsScreen({ theme, navigation, host }: PluginScreenProps) {
       ))}
       <Text style={[text(12, true), { marginLeft: 4 }]}>{host.label}</Text>
       <View style={{ marginLeft: "auto", flexDirection: "row", gap: 8 }}>
+        {typeof openScreen === "function" ? (
+          <Chip
+            theme={theme}
+            label="Show Grid"
+            leading={<Icon name="LayoutGrid" size={13} color={colors.accent} />}
+            selected={false}
+            onPress={() => openScreen({ screenId: "grid" })}
+          />
+        ) : null}
         <Chip
           theme={theme}
           label={guideOpen ? "Hide guide" : "How to read"}
