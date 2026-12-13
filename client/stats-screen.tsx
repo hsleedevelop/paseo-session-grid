@@ -9,6 +9,16 @@ import { projectColor, providerColor, withAlpha } from "./palette";
 
 type Range = (typeof STATS_RANGES)[number];
 type Day = StatsSummary["days"][number];
+type Measure = "prompts" | "tokens" | "cost";
+const MEASURE_LABEL: Record<Measure, string> = { prompts: "프롬프트 수", tokens: "토큰", cost: "비용" };
+/** The measure with its subject particle, for sentences like "토큰이 가장 많은 날". */
+const MEASURE_SUBJECT: Record<Measure, string> = { prompts: "프롬프트가", tokens: "토큰이", cost: "비용이" };
+
+/** A share as a percent; just under 100 keeps a decimal so 99.6% does not read as a full 100%. */
+function percent(ratio: number): string {
+  const pct = ratio * 100;
+  return pct >= 99.5 && pct < 100 ? `${(Math.floor(pct * 10) / 10).toFixed(1)}%` : `${Math.round(pct)}%`;
+}
 const RANGE_LABEL: Record<Range, string> = { 1: "Today", 7: "7 days", 30: "30 days" };
 const TOP = 10;
 const LEGEND_PROJECTS = 8;
@@ -25,10 +35,13 @@ const GLOSSARY = [
   { term: "Tokens", text: "모델이 처리한 글의 양입니다. input은 새로 읽은 글, cache는 저렴하게 다시 읽은 이전 맥락, output은 모델이 쓴 글입니다." },
   { term: "API-equivalent cost", text: "API 요금으로 쳤을 때의 비용으로, provider가 알려준 값입니다. 구독 요금과는 다릅니다. Codex와 Cursor는 알려주지 않습니다." },
   { term: "Approval wait", text: "에이전트가 권한을 요청한 뒤 답할 때까지 걸린 시간입니다. 길수록 에이전트가 나를 기다린 시간이 깁니다." },
-  { term: "Cache hit", text: "입력 중 프롬프트 캐시에서 다시 읽은 비율입니다. 높을수록 저렴하고 빠릅니다." },
+  { term: "Cache hit", text: "입력 중 프롬프트 캐시에서 다시 읽은 비율입니다. 높을수록 저렴하고 빠릅니다. Claude는 캐시에 새로 쓴 토큰이 집계에 없어 거의 100%로 나옵니다." },
   { term: "Skill", text: "에이전트가 불러 쓴 지침 묶음입니다. 리뷰 체크리스트나 작업 절차 같은 것입니다." },
   { term: "MCP server", text: "에이전트가 호출한 외부 도구 제공자입니다(Playwright, Context7 등). 누르면 도구별로 펼쳐집니다." },
   { term: "Paseo bookkeeping", text: "에이전트가 Paseo 사이드바와 진행 패널에 스스로 보내는 기록 호출입니다. 직접 고른 도구가 묻히지 않도록 기본으로 숨깁니다." },
+  { term: "Change", text: "카드 아래 ▲▼는 바로 앞의 같은 길이 기간(Today면 어제)과 비교한 변화입니다. 앞 기간 전체가 기록되지 않았으면 표시하지 않습니다." },
+  { term: "Heavy session", text: "기록된 토큰을 가장 많이 쓴 세션입니다. 프롬프트당 토큰이 큰 세션은 맥락이 길어져 매 턴 많은 글을 다시 읽고 있다는 뜻이라, 새 세션으로 끊어 갈 시점을 놓친 경우가 많습니다." },
+  { term: "Turn outcome", text: "턴이 끝난 방식입니다. completed는 정상 완료, canceled는 중간에 멈춘 턴, failed는 오류로 끝난 턴입니다." },
   { term: "Tool failure rate", text: "도구 호출 중 실패하거나 취소된 비율입니다. 거절한 승인 요청도 취소로 셉니다. 5회 이상 호출된 도구만 보여줍니다." },
 ] as const;
 const help = (term: (typeof GLOSSARY)[number]["term"]) => GLOSSARY.find((g) => g.term === term)?.text ?? "";
@@ -81,6 +94,7 @@ export function StatsScreen(props: PluginScreenProps) {
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [hoveredDay, setHoveredDay] = useState<string | null>(null);
   const [metricHelp, setMetricHelp] = useState<string | null>(null);
+  const [measure, setMeasure] = useState<Measure>("prompts");
   const [guideOpen, setGuideOpen] = useState(false);
 
   const load = useCallback(() => {
@@ -166,18 +180,44 @@ export function StatsScreen(props: PluginScreenProps) {
   const tokens = totals.inputTokens + totals.cachedInputTokens + totals.outputTokens;
   const cacheBase = totals.inputTokens + totals.cachedInputTokens;
   const recordedFrom = data.recordingSince ? new Date(data.recordingSince).toLocaleDateString() : null;
-  const maxDay = Math.max(1, ...data.days.map((d) => d.prompts));
-  const busiest = data.days.reduce<Day | null>((best, d) => (d.prompts > (best?.prompts ?? 0) ? d : best), null);
+  const dayValue = (d: Day) => (measure === "prompts" ? d.prompts : measure === "tokens" ? d.tokens : d.costUsd);
+  const maxDay = Math.max(measure === "cost" ? 0.01 : 1, ...data.days.map(dayValue));
+  const busiest = data.days.reduce<Day | null>((best, d) => (dayValue(d) > (best ? dayValue(best) : 0) ? d : best), null);
   const focusDay = data.days.find((d) => d.date === (hoveredDay ?? selectedDay)) ?? null;
   const listDay = data.days.find((d) => d.date === selectedDay) ?? null;
   const modelTotal = data.models.reduce((sum, m) => sum + m.prompts, 0) || 1;
+  const outcomeTotal = data.outcomes.completed + data.outcomes.canceled + data.outcomes.failed;
   const anyTokens = data.projects.some((row) => row.tokens > 0);
-  const axisWidth = 6 + String(maxDay).length * 6;
+  const valueOf = (row: { prompts: number; tokens: number; costUsd: number }) =>
+    measure === "prompts" ? row.prompts : measure === "tokens" ? row.tokens : row.costUsd;
+  const fmt = (n: number) => (measure === "prompts" ? String(n) : measure === "tokens" ? compact(n) : `$${n.toFixed(2)}`);
+  const axisWidth = 6 + fmt(maxDay).length * 6;
+  const prevLabel = prefs.days === 1 ? "어제" : `이전 ${prefs.days}일`;
+  /** "▲ 28% vs 이전 7일"; null when the earlier period is not fully recorded or was empty. */
+  const change = (current: number, previous: number | null) => {
+    if (previous === null || previous === 0) return null;
+    const pct = Math.round(((current - previous) / previous) * 100);
+    return pct === 0 ? `${prevLabel}과 같음` : `${pct > 0 ? "▲" : "▼"} ${Math.abs(pct)}% vs ${prevLabel}`;
+  };
+  const cacheNow = cacheBase ? totals.cachedInputTokens / cacheBase : null;
+  const previousCache = totals.previous.cacheHit;
+  const cacheChange = (() => {
+    if (cacheNow === null || previousCache === null) return null;
+    const pp = Math.round((cacheNow - previousCache) * 100);
+    return pp === 0 ? `${prevLabel}과 같음` : `${pp > 0 ? "▲" : "▼"} ${Math.abs(pp)}%p vs ${prevLabel}`;
+  })();
+  const measureChips = (
+    <View style={{ flexDirection: "row", gap: 6 }}>
+      {(["prompts", "tokens", "cost"] as const).map((m) => (
+        <Chip key={m} theme={theme} label={m === "prompts" ? "Prompts" : m === "tokens" ? "Tokens" : "Cost"} selected={measure === m} onPress={() => setMeasure(m)} />
+      ))}
+    </View>
+  );
 
   // The busiest projects of the range, for the chart legend.
   const legend = new Map<string, number>();
-  for (const d of data.days) for (const p of d.projects) legend.set(p.key, (legend.get(p.key) ?? 0) + p.prompts);
-  const legendRows = [...legend].sort((a, b) => b[1] - a[1]).slice(0, LEGEND_PROJECTS);
+  for (const d of data.days) for (const p of d.projects) legend.set(p.key, (legend.get(p.key) ?? 0) + valueOf(p));
+  const legendRows = [...legend].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, LEGEND_PROJECTS);
 
   const sourceNote =
     `${recordedFrom ? `토큰·비용·승인 대기는 ${recordedFrom}부터 기록합니다. ` : ""}세션·스킬·도구는 저장된 채팅에서 읽습니다.` +
@@ -209,12 +249,13 @@ export function StatsScreen(props: PluginScreenProps) {
 
       <View style={{ gap: 8 }}>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-          <Metric theme={theme} label="Sessions" value={String(totals.sessions)} note={`프롬프트 ${totals.prompts}개`} help={help("Session")} onExplain={setMetricHelp} />
+          <Metric theme={theme} label="Sessions" value={String(totals.sessions)} note={`프롬프트 ${totals.prompts}개`} change={change(totals.sessions, totals.previous.sessions)} help={help("Session")} onExplain={setMetricHelp} />
           <Metric
             theme={theme}
             label="Tokens"
             value={compact(tokens)}
-            note={`input ${compact(totals.inputTokens)}, cache ${compact(totals.cachedInputTokens)}, output ${compact(totals.outputTokens)}`}
+            note={`in ${compact(totals.inputTokens)} / cache ${compact(totals.cachedInputTokens)} / out ${compact(totals.outputTokens)}`}
+            change={change(tokens, totals.previous.tokens)}
             help={help("Tokens")}
             onExplain={setMetricHelp}
           />
@@ -223,6 +264,7 @@ export function StatsScreen(props: PluginScreenProps) {
             label="API-equivalent cost"
             value={totals.costTurns ? `$${totals.costUsd.toFixed(2)}` : "—"}
             note={totals.turns ? `턴 ${totals.turns}개 중 ${totals.costTurns}개가 비용 보고` : "아직 기록된 턴 없음"}
+            change={change(totals.costUsd, totals.previous.costUsd)}
             help={help("API-equivalent cost")}
             onExplain={setMetricHelp}
           />
@@ -231,14 +273,16 @@ export function StatsScreen(props: PluginScreenProps) {
             label="Approval wait"
             value={totals.approvals ? duration(totals.approvalWaitMs) : "—"}
             note={totals.approvals ? `승인 ${totals.approvals}회, 평균 ${duration(totals.approvalWaitMs / totals.approvals)}` : "아직 기록된 승인 없음"}
+            change={change(totals.approvalWaitMs, totals.previous.approvalWaitMs)}
             help={help("Approval wait")}
             onExplain={setMetricHelp}
           />
           <Metric
             theme={theme}
             label="Cache hit"
-            value={cacheBase ? `${Math.round((totals.cachedInputTokens / cacheBase) * 100)}%` : "—"}
+            value={cacheBase ? percent(totals.cachedInputTokens / cacheBase) : "—"}
             note="전체 입력 중 캐시 비율"
+            change={cacheChange}
             help={help("Cache hit")}
             onExplain={setMetricHelp}
           />
@@ -248,21 +292,26 @@ export function StatsScreen(props: PluginScreenProps) {
         </Caption>
       </View>
 
-      <Section theme={theme} title="Activity by day" note="막대 하나가 하루의 프롬프트 수이고, 색은 프로젝트입니다. 마우스를 올리면 내역이, 누르면 그날 세션 목록이 나옵니다.">
+      <Section
+        theme={theme}
+        title="Activity by day"
+        trailing={measureChips}
+        note={`막대 하나가 하루치 ${MEASURE_LABEL[measure]}이고, 색은 프로젝트입니다. 마우스를 올리면 내역이, 누르면 그날 세션 목록이 나옵니다.${measure === "prompts" ? "" : " 토큰과 비용은 기록을 시작한 날부터만 있습니다."}`}
+      >
         <View style={{ height: 56, padding: 10, borderRadius: 8, backgroundColor: colors.surface1, gap: 6, overflow: "hidden" }} accessibilityLiveRegion="polite">
           {focusDay ? (
             <>
               <Text style={text(13)} numberOfLines={1}>
                 <Text style={{ fontWeight: "600" }}>{longDate(focusDay.date)}</Text>
-                {focusDay.prompts
-                  ? `  세션 ${focusDay.sessions.length}개에서 프롬프트 ${focusDay.prompts}개`
+                {focusDay.prompts || focusDay.tokens
+                  ? `  세션 ${focusDay.sessions.length}개, 프롬프트 ${focusDay.prompts}개${focusDay.tokens ? `, 토큰 ${compact(focusDay.tokens)}` : ""}${focusDay.costUsd ? `, $${focusDay.costUsd.toFixed(2)}` : ""}`
                   : focusDay.sessions.length
                     ? `  저장된 프롬프트 없이 세션 ${focusDay.sessions.length}개`
                     : "  활동 없음"}
               </Text>
               <View style={{ flexDirection: "row", columnGap: 12, overflow: "hidden" }}>
-                {focusDay.projects.slice(0, CALLOUT_PROJECTS).map((p) => (
-                  <Swatch key={p.key} theme={theme} color={projectColor(nameOf(p.key))} label={`${nameOf(p.key)} ${p.prompts}`} />
+                {focusDay.projects.filter((p) => valueOf(p) > 0).slice(0, CALLOUT_PROJECTS).map((p) => (
+                  <Swatch key={p.key} theme={theme} color={projectColor(nameOf(p.key))} label={`${nameOf(p.key)} ${fmt(valueOf(p))}`} />
                 ))}
                 {focusDay.projects.length > CALLOUT_PROJECTS ? (
                   <Text style={text(11, true)}>외 {focusDay.projects.length - CALLOUT_PROJECTS}개</Text>
@@ -272,15 +321,15 @@ export function StatsScreen(props: PluginScreenProps) {
           ) : (
             <Text style={text(12, true)} numberOfLines={2}>
               {busiest
-                ? `가장 바빴던 날은 ${longDate(busiest.date)}(프롬프트 ${busiest.prompts}개)입니다. 막대에 마우스를 올리면 프로젝트별 내역이 보입니다.`
-                : "이 기간에는 아직 프롬프트가 없습니다."}
+                ? `${MEASURE_SUBJECT[measure]} 가장 많은 날은 ${longDate(busiest.date)}(${fmt(dayValue(busiest))})입니다. 막대에 마우스를 올리면 프로젝트별 내역이 보입니다.`
+                : `이 기간에는 아직 기록된 ${MEASURE_SUBJECT[measure]} 없습니다.`}
             </Text>
           )}
         </View>
 
         <View style={{ flexDirection: "row", gap: 6 }}>
           <View style={{ justifyContent: "space-between", height: 120 }}>
-            <Text style={text(10, true)}>{maxDay}</Text>
+            <Text style={text(10, true)}>{fmt(maxDay)}</Text>
             <Text style={text(10, true)}>0</Text>
           </View>
           <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-end", gap: 3, height: 120, borderBottomWidth: 1, borderColor: colors.border }}>
@@ -299,8 +348,8 @@ export function StatsScreen(props: PluginScreenProps) {
                 >
                   <View
                     style={{
-                      height: `${(d.prompts / maxDay) * 100}%`,
-                      minHeight: d.prompts ? 3 : 0,
+                      height: `${(dayValue(d) / maxDay) * 100}%`,
+                      minHeight: dayValue(d) ? 3 : 0,
                       flexDirection: "column-reverse",
                       borderTopLeftRadius: 3,
                       borderTopRightRadius: 3,
@@ -308,7 +357,7 @@ export function StatsScreen(props: PluginScreenProps) {
                     }}
                   >
                     {d.projects.map((p) => (
-                      <View key={p.key} style={{ flex: p.prompts, backgroundColor: projectColor(nameOf(p.key)) }} />
+                      <View key={p.key} style={{ flex: valueOf(p), backgroundColor: projectColor(nameOf(p.key)) }} />
                     ))}
                   </View>
                 </Pressable>
@@ -341,7 +390,7 @@ export function StatsScreen(props: PluginScreenProps) {
         {legendRows.length ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 }}>
             {legendRows.map(([key, n]) => (
-              <Swatch key={key} theme={theme} color={projectColor(nameOf(key))} label={`${nameOf(key)} ${n}`} muted />
+              <Swatch key={key} theme={theme} color={projectColor(nameOf(key))} label={`${nameOf(key)} ${fmt(n)}`} muted />
             ))}
             {legend.size > LEGEND_PROJECTS ? <Text style={text(11, true)}>외 {legend.size - LEGEND_PROJECTS}개</Text> : null}
           </View>
@@ -384,6 +433,49 @@ export function StatsScreen(props: PluginScreenProps) {
         ) : null}
       </Section>
 
+      <Section theme={theme} title="Heavy sessions">
+        <Caption theme={theme} lines={2} active={false}>
+          기록된 토큰을 가장 많이 쓴 세션입니다. 프롬프트당 토큰이 큰 세션은 맥락이 길어진 것이니 새 세션으로 끊어 갈 신호입니다. 누르면 세션이 열립니다.
+        </Caption>
+        {data.heavySessions.length ? (
+          <View style={{ gap: 2 }}>
+            {data.heavySessions.map((h) => {
+              const agent = agents.get(h.agentId);
+              return (
+                <Pressable
+                  key={h.agentId}
+                  accessibilityRole="button"
+                  accessibilityHint="이 세션을 엽니다"
+                  disabled={!navigation}
+                  onPress={() => navigation?.openAgent({ agentId: h.agentId, serverId: host.id })}
+                  style={(state) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingVertical: 5,
+                    paddingHorizontal: 6,
+                    borderRadius: 6,
+                    backgroundColor: (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent",
+                  })}
+                >
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: projectColor(agent?.projectName ?? "unknown") }} />
+                  <Text style={[text(13), { flex: 1 }]} numberOfLines={1}>
+                    {agent?.title || "제목 없는 세션"}
+                  </Text>
+                  <Text style={[text(12, true), { flexShrink: 1, maxWidth: "55%" }]} numberOfLines={1}>
+                    {agent?.projectName ?? ""}, 토큰 {compact(h.tokens)}
+                    {h.costUsd ? `, $${h.costUsd.toFixed(2)}` : ""}
+                    {h.prompts ? `, 프롬프트당 ${compact(h.tokens / h.prompts)}` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
+          <Text style={text(12, true)}>이 기간에 토큰이 기록된 세션이 없습니다.</Text>
+        )}
+      </Section>
+
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <Section theme={theme} title="Top skills" grow>
           <Bars
@@ -411,6 +503,55 @@ export function StatsScreen(props: PluginScreenProps) {
       </View>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+        <Section theme={theme} title="Approvals by tool" grow>
+          <Bars
+            theme={theme}
+            idle="어떤 도구의 승인 요청이 나를 오래 기다리게 했는지입니다. 허용이 대부분인 도구는 자동 허용을 고려할 만합니다."
+            rows={data.approvalsByTool.map((a) => ({
+              key: `${a.kind}/${a.name}`,
+              label: a.name === "unclassified" ? "분류 없음 (1.3 이전 기록)" : `${a.name} (${a.kind})`,
+              value: a.waitMs,
+              display: `${duration(a.waitMs)}, ${a.count}회`,
+              hint:
+                a.name === "unclassified"
+                  ? `1.3 이전에 기록돼 도구와 결과를 모르는 승인 ${a.count}회입니다.`
+                  : `${a.name}: ${a.count}회, 중앙값 ${duration(a.medianMs)}, 허용 ${a.allowed}회, 거절 ${a.denied}회.`,
+            }))}
+            empty="이 기간에 기록된 승인이 없습니다."
+          />
+        </Section>
+        <Section theme={theme} title="Turn outcomes" grow>
+          <Bars
+            theme={theme}
+            idle={`턴이 끝난 방식입니다. canceled나 failed가 잦은 모델은 지침이나 모델 선택을 다시 볼 만합니다. 5턴 이상인 모델만 따로 보여줍니다.`}
+            rows={[
+              ...(["completed", "canceled", "failed"] as const).map((kind) => ({
+                key: kind,
+                label: kind,
+                value: data.outcomes[kind],
+                display: `${data.outcomes[kind]}턴`,
+                hint: `${kind}: 전체 ${outcomeTotal}턴 중 ${Math.round((data.outcomes[kind] / Math.max(1, outcomeTotal)) * 100)}%.`,
+                color: kind === "completed" ? colors.statusSuccess : kind === "canceled" ? colors.statusWarning : colors.statusDanger,
+              })),
+              ...data.outcomes.byModel.map((m) => {
+                const total = m.completed + m.canceled + m.failed;
+                const bad = m.canceled + m.failed;
+                return {
+                  key: `model/${m.provider}/${m.model}`,
+                  label: `${m.model ?? m.provider}: 중단·실패`,
+                  value: bad,
+                  display: `${Math.round((bad / total) * 100)}% of ${total}`,
+                  hint: `${m.model ?? m.provider}: ${total}턴 중 canceled ${m.canceled}, failed ${m.failed}.`,
+                  color: withAlpha(colors.statusWarning, 0.7),
+                };
+              }),
+            ]}
+            empty="이 기간에 기록된 턴이 없습니다."
+          />
+        </Section>
+      </View>
+
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <Section theme={theme} title="Tool failure rate" grow>
           <Bars
             theme={theme}
@@ -426,7 +567,8 @@ export function StatsScreen(props: PluginScreenProps) {
             empty="5회 중 한 번 넘게 실패한 도구가 없습니다."
           />
         </Section>
-        <Section theme={theme} title="Models" grow>
+        <Section theme={theme} title="Models" grow trailing={measureChips}>
+          {measure === "prompts" ? (
           <Bars
             theme={theme}
             idle="세션이 지금 쓰는 모델 기준으로 본 프롬프트 비율입니다."
@@ -440,6 +582,25 @@ export function StatsScreen(props: PluginScreenProps) {
             }))}
             empty="이 기간에 프롬프트가 없습니다."
           />
+          ) : (
+            <Bars
+              theme={theme}
+              idle={`턴이 실제로 돌았던 모델 기준 ${MEASURE_LABEL[measure]} 비율입니다. 기록을 시작한 날부터만 있습니다.`}
+              rows={data.modelUsage.slice(0, TOP).map((m) => {
+                const total = data.modelUsage.reduce((sum, u) => sum + (measure === "tokens" ? u.tokens : u.costUsd), 0) || 1;
+                const value = measure === "tokens" ? m.tokens : m.costUsd;
+                return {
+                  key: `${m.provider}/${m.model}`,
+                  label: m.model ? `${m.provider} ${m.model}` : m.provider,
+                  value,
+                  display: `${Math.round((value / total) * 100)}%`,
+                  hint: `${m.model ?? m.provider}: 턴 ${m.turns}개, 토큰 ${compact(m.tokens)}${m.costUsd ? `, $${m.costUsd.toFixed(2)}` : ""}, 턴당 ${compact(m.tokens / Math.max(1, m.turns))} 토큰.`,
+                  color: providerColor(theme, m.provider),
+                };
+              })}
+              empty="이 기간에 기록된 턴이 없습니다."
+            />
+          )}
         </Section>
       </View>
 
@@ -491,8 +652,17 @@ function Swatch({ theme, color, label, muted }: { theme: PluginTheme; color: str
 }
 
 /** A key number. Hovering it, or pressing it on touch screens, puts its meaning in the caption below the row. */
-function Metric(props: { theme: PluginTheme; label: string; value: string; note: string; help: string; onExplain: (text: string | null) => void }) {
-  const { theme, label, value, note, help: meaning, onExplain } = props;
+function Metric(props: {
+  theme: PluginTheme;
+  label: string;
+  value: string;
+  note: string;
+  /** Change against the previous period; the line stays empty without one so cards keep one height. */
+  change?: string | null;
+  help: string;
+  onExplain: (text: string | null) => void;
+}) {
+  const { theme, label, value, note, change, help: meaning, onExplain } = props;
   const { colors } = theme;
   const [hovered, setHovered] = useState(false);
   return (
@@ -527,6 +697,9 @@ function Metric(props: { theme: PluginTheme; label: string; value: string; note:
       <Text style={{ color: colors.foreground, fontSize: 20, fontWeight: "600" }}>{value}</Text>
       <Text style={{ color: colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
         {note}
+      </Text>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 11, height: 15 }} numberOfLines={1}>
+        {change ?? ""}
       </Text>
     </Pressable>
   );

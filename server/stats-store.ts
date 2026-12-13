@@ -26,7 +26,10 @@ type TurnRecord = {
   /** This turn's own cost: the session total's rise since the turn began. */
   costUsd?: number;
 };
-type ApprovalRecord = { t: "req"; agentId: string; id: string; at: string } | { t: "res"; id: string; at: string };
+/** `name`, `kind` and `behavior` were added in 1.3; older records lack them and count as unclassified. */
+type ApprovalRecord =
+  | { t: "req"; agentId: string; id: string; at: string; name?: string; kind?: string }
+  | { t: "res"; id: string; at: string; behavior?: "allow" | "deny" };
 /** [timestamp, tool name, status, skill name] */
 type ToolRow = [string, string, string, string | null];
 type AgentIndex = { updatedAt: string; prompts: string[]; tools: ToolRow[] };
@@ -247,11 +250,13 @@ export function registerStats(server: PluginServerContext) {
     }),
     server.addHook("agent.permission.before", async ({ agent, request }) => {
       await ready;
-      await append(APPROVALS_FILE, { t: "req", agentId: agent.id, id: request.id, at: new Date().toISOString() } satisfies ApprovalRecord);
+      const record: ApprovalRecord = { t: "req", agentId: agent.id, id: request.id, at: new Date().toISOString(), name: request.name, kind: request.kind };
+      await append(APPROVALS_FILE, record);
     }),
-    server.addHook("agent.permission.after", async ({ requestId }) => {
+    server.addHook("agent.permission.after", async ({ requestId, resolution }) => {
       await ready;
-      await append(APPROVALS_FILE, { t: "res", id: requestId, at: new Date().toISOString() } satisfies ApprovalRecord);
+      const record: ApprovalRecord = { t: "res", id: requestId, at: new Date().toISOString(), behavior: resolution.behavior };
+      await append(APPROVALS_FILE, record);
     }),
   ];
 
@@ -270,6 +275,17 @@ export function registerStats(server: PluginServerContext) {
   };
 }
 
+
+const HEAVY_SESSIONS = 8;
+const MIN_TURNS_FOR_OUTCOMES = 5;
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
 export function summarize(input: {
   days: number;
   utcOffsetMinutes: number;
@@ -283,17 +299,44 @@ export function summarize(input: {
   const { days, utcOffsetMinutes, index, meta, turns, approvals } = input;
   const offsetMs = utcOffsetMinutes * 60_000;
   const dayOf = (iso: string) => new Date(Date.parse(iso) + offsetMs).toISOString().slice(0, 10);
+  const shift = (date: string, by: number) => new Date(Date.parse(date) + by * 86_400_000).toISOString().slice(0, 10);
   const today = dayOf(new Date().toISOString());
   const dates: string[] = [];
-  for (let i = days - 1; i >= 0; i--) dates.push(new Date(Date.parse(today) - i * 86_400_000).toISOString().slice(0, 10));
+  for (let i = days - 1; i >= 0; i--) dates.push(shift(today, -i));
+  const start = dates[0]!;
+  // The equally long period just before, for the change shown beside each total.
+  const prevStart = shift(start, -days);
+  const prevEnd = shift(start, -1);
   const inRange = (iso: string) => {
     const day = dayOf(iso);
-    return day >= dates[0]! && day <= today;
+    return day >= start && day <= today;
+  };
+  const inPrev = (iso: string) => {
+    const day = dayOf(iso);
+    return day >= prevStart && day <= prevEnd;
   };
   const projectOf = (agentId: string) => meta.get(agentId)?.projectKey ?? "unknown";
 
-  const dayMap = new Map(dates.map((date) => [date, { prompts: 0, projects: new Map<string, number>(), sessions: new Map<string, { prompts: number; tokens: number }>() }]));
+  type DayRow = {
+    prompts: number;
+    tokens: number;
+    costUsd: number;
+    projects: Map<string, { prompts: number; tokens: number; costUsd: number }>;
+    sessions: Map<string, { prompts: number; tokens: number }>;
+  };
+  const dayMap = new Map<string, DayRow>(dates.map((date) => [date, { prompts: 0, tokens: 0, costUsd: 0, projects: new Map(), sessions: new Map() }]));
+  const dayProject = (day: DayRow, key: string) => {
+    let row = day.projects.get(key);
+    if (!row) day.projects.set(key, (row = { prompts: 0, tokens: 0, costUsd: 0 }));
+    return row;
+  };
+  const daySession = (day: DayRow, agentId: string) => {
+    let row = day.sessions.get(agentId);
+    if (!row) day.sessions.set(agentId, (row = { prompts: 0, tokens: 0 }));
+    return row;
+  };
   const sessions = new Set<string>();
+  const prevSessions = new Set<string>();
   const models = new Map<string, { provider: string; model: string | null; prompts: number }>();
   const skills = new Map<string, number>();
   const mcp = new Map<string, Map<string, number>>();
@@ -305,27 +348,31 @@ export function summarize(input: {
     return row;
   };
   let prompts = 0;
+  let prevPrompts = 0;
+  let earliestPrompt: string | null = null;
 
   for (const [agentId, entry] of index) {
     const info = meta.get(agentId);
     // Older agents may have no stored timeline; count the session on its last prompt's day.
     const last = info?.lastUserMessageAt;
     if (!entry.prompts.length && !entry.tools.length && last && inRange(last)) {
-      const day = dayMap.get(dayOf(last))!;
-      if (!day.sessions.has(agentId)) day.sessions.set(agentId, { prompts: 0, tokens: 0 });
+      daySession(dayMap.get(dayOf(last))!, agentId);
       sessions.add(agentId);
       project(projectOf(agentId)).sessions.add(agentId);
     }
     for (const at of entry.prompts) {
+      if (earliestPrompt === null || at < earliestPrompt) earliestPrompt = at;
+      if (inPrev(at)) {
+        prevPrompts++;
+        prevSessions.add(agentId);
+      }
       if (!inRange(at)) continue;
       const day = dayMap.get(dayOf(at))!;
       prompts++;
       day.prompts++;
       const key = projectOf(agentId);
-      day.projects.set(key, (day.projects.get(key) ?? 0) + 1);
-      const session = day.sessions.get(agentId) ?? { prompts: 0, tokens: 0 };
-      session.prompts++;
-      day.sessions.set(agentId, session);
+      dayProject(day, key).prompts++;
+      daySession(day, agentId).prompts++;
       sessions.add(agentId);
       project(key).sessions.add(agentId);
       const modelKey = `${info?.provider ?? "unknown"}\u0000${info?.model ?? ""}`;
@@ -351,7 +398,6 @@ export function summarize(input: {
     }
   }
 
-  const totals = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, costUsd: 0, costTurns: 0, turns: 0 };
   // Without a start reading, a turn's cost is the rise since the same agent's previous record.
   // An agent's first such record has no baseline, so it gets no cost rather than the session's.
   const lastCost = new Map<string, number>();
@@ -363,59 +409,144 @@ export function summarize(input: {
     else if (typeof total === "number" && previous !== undefined) turnCost.set(turn, total >= previous ? total - previous : total);
     if (typeof total === "number") lastCost.set(turn.agentId, total);
   }
-  for (const turn of turns) {
-    if (!inRange(turn.endedAt)) continue;
-    totals.turns++;
+  /** Fresh input, cached input and output for one turn; Codex counts cached tokens inside input. */
+  const tokensOf = (turn: TurnRecord) => {
     const usage = turn.usage ?? {};
     const cached = usage.cachedInputTokens ?? 0;
     const fresh = Math.max(0, (usage.inputTokens ?? 0) - (turn.provider === "codex" ? cached : 0));
-    const tokens = fresh + cached + (usage.outputTokens ?? 0);
-    totals.inputTokens += fresh;
-    totals.cachedInputTokens += cached;
-    totals.outputTokens += usage.outputTokens ?? 0;
+    return { fresh, cached, output: usage.outputTokens ?? 0, total: fresh + cached + (usage.outputTokens ?? 0) };
+  };
+
+  const totals = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, costUsd: 0, costTurns: 0, turns: 0 };
+  const prev = { tokens: 0, fresh: 0, cached: 0, costUsd: 0 };
+  const heavy = new Map<string, { prompts: number; tokens: number; costUsd: number; fresh: number; cached: number }>();
+  const outcomeCount = { completed: 0, canceled: 0, failed: 0 };
+  const outcomeByModel = new Map<string, { provider: string; model: string | null; completed: number; canceled: number; failed: number }>();
+  const modelUsage = new Map<string, { provider: string; model: string | null; turns: number; tokens: number; costUsd: number }>();
+  for (const turn of turns) {
+    const t = tokensOf(turn);
     const cost = turnCost.get(turn);
+    if (inPrev(turn.endedAt)) {
+      prev.tokens += t.total;
+      prev.fresh += t.fresh;
+      prev.cached += t.cached;
+      prev.costUsd += cost ?? 0;
+      prevSessions.add(turn.agentId);
+    }
+    if (!inRange(turn.endedAt)) continue;
+    totals.turns++;
+    totals.inputTokens += t.fresh;
+    totals.cachedInputTokens += t.cached;
+    totals.outputTokens += t.output;
     if (cost !== undefined) {
       totals.costUsd += cost;
       totals.costTurns++;
     }
     sessions.add(turn.agentId);
-    const row = project(projectOf(turn.agentId));
+    const key = projectOf(turn.agentId);
+    const row = project(key);
     row.sessions.add(turn.agentId);
-    row.tokens += tokens;
+    row.tokens += t.total;
     row.costUsd += cost ?? 0;
     const day = dayMap.get(dayOf(turn.endedAt))!;
-    const session = day.sessions.get(turn.agentId) ?? { prompts: 0, tokens: 0 };
-    session.tokens += tokens;
-    day.sessions.set(turn.agentId, session);
-  }
-
-  const requested = new Map<string, string>();
-  let approvalCount = 0;
-  let approvalWaitMs = 0;
-  for (const row of approvals) {
-    if (row.t === "req") requested.set(row.id, row.at);
-    else {
-      const at = requested.get(row.id);
-      requested.delete(row.id);
-      if (!at || !inRange(at)) continue;
-      approvalCount++;
-      approvalWaitMs += Math.max(0, Date.parse(row.at) - Date.parse(at));
+    day.tokens += t.total;
+    day.costUsd += cost ?? 0;
+    const dp = dayProject(day, key);
+    dp.tokens += t.total;
+    dp.costUsd += cost ?? 0;
+    daySession(day, turn.agentId).tokens += t.total;
+    const h = heavy.get(turn.agentId) ?? { prompts: 0, tokens: 0, costUsd: 0, fresh: 0, cached: 0 };
+    h.tokens += t.total;
+    h.costUsd += cost ?? 0;
+    h.fresh += t.fresh;
+    h.cached += t.cached;
+    heavy.set(turn.agentId, h);
+    // The model the turn ran on, not the session's model now.
+    const modelKey = `${turn.provider}\u0000${turn.model ?? ""}`;
+    const usage = modelUsage.get(modelKey) ?? { provider: turn.provider, model: turn.model, turns: 0, tokens: 0, costUsd: 0 };
+    usage.turns++;
+    usage.tokens += t.total;
+    usage.costUsd += cost ?? 0;
+    modelUsage.set(modelKey, usage);
+    if (turn.outcome === "completed" || turn.outcome === "canceled" || turn.outcome === "failed") {
+      outcomeCount[turn.outcome]++;
+      const byModel = outcomeByModel.get(modelKey) ?? { provider: turn.provider, model: turn.model, completed: 0, canceled: 0, failed: 0 };
+      byModel[turn.outcome]++;
+      outcomeByModel.set(modelKey, byModel);
     }
   }
+  for (const [agentId, h] of heavy) {
+    for (const day of dayMap.values()) h.prompts += day.sessions.get(agentId)?.prompts ?? 0;
+  }
+
+  // Pair each approval request with its answer; requests still open are left out.
+  const requested = new Map<string, Extract<ApprovalRecord, { t: "req" }>>();
+  let approvalCount = 0;
+  let approvalWaitMs = 0;
+  let prevApprovalWaitMs = 0;
+  const byTool = new Map<string, { name: string; kind: string; waits: number[]; allowed: number; denied: number }>();
+  for (const row of approvals) {
+    if (row.t === "req") {
+      requested.set(row.id, row);
+      continue;
+    }
+    const req = requested.get(row.id);
+    requested.delete(row.id);
+    if (!req) continue;
+    const wait = Math.max(0, Date.parse(row.at) - Date.parse(req.at));
+    if (inPrev(req.at)) prevApprovalWaitMs += wait;
+    if (!inRange(req.at)) continue;
+    approvalCount++;
+    approvalWaitMs += wait;
+    const name = req.name ?? "unclassified";
+    const kind = req.kind ?? "unknown";
+    const key = `${kind}\u0000${name}`;
+    const tool = byTool.get(key) ?? { name, kind, waits: [], allowed: 0, denied: 0 };
+    tool.waits.push(wait);
+    if (row.behavior === "allow") tool.allowed++;
+    else if (row.behavior === "deny") tool.denied++;
+    byTool.set(key, tool);
+  }
+
+  // A change is shown only when the earlier period was fully covered by the data behind it.
+  const timelineComparable = earliestPrompt !== null && dayOf(earliestPrompt) <= prevStart;
+  const hooksComparable = input.recordingSince !== null && dayOf(input.recordingSince) <= prevStart;
 
   const listedAgents = new Set<string>(sessions);
   for (const day of dayMap.values()) for (const agentId of day.sessions.keys()) listedAgents.add(agentId);
+  const heavySessions = [...heavy]
+    .map(([agentId, h]) => ({ agentId, prompts: h.prompts, tokens: h.tokens, costUsd: h.costUsd, inputTokens: h.fresh, cachedInputTokens: h.cached }))
+    .filter((row) => row.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, HEAVY_SESSIONS);
+  for (const row of heavySessions) listedAgents.add(row.agentId);
 
   return {
     recordingSince: input.recordingSince,
     indexing: input.indexing,
-    totals: { sessions: sessions.size, prompts, approvals: approvalCount, approvalWaitMs: Math.round(approvalWaitMs), ...totals },
+    totals: {
+      sessions: sessions.size,
+      prompts,
+      approvals: approvalCount,
+      approvalWaitMs: Math.round(approvalWaitMs),
+      ...totals,
+      previous: {
+        sessions: timelineComparable ? prevSessions.size : null,
+        prompts: timelineComparable ? prevPrompts : null,
+        tokens: hooksComparable ? prev.tokens : null,
+        costUsd: hooksComparable ? prev.costUsd : null,
+        approvalWaitMs: hooksComparable ? Math.round(prevApprovalWaitMs) : null,
+        cacheHit: hooksComparable && prev.fresh + prev.cached > 0 ? prev.cached / (prev.fresh + prev.cached) : null,
+      },
+    },
     days: dates.map((date) => {
       const day = dayMap.get(date)!;
       return {
         date,
         prompts: day.prompts,
-        projects: [...day.projects].map(([key, n]) => ({ key, prompts: n })).sort((a, b) => b.prompts - a.prompts),
+        tokens: day.tokens,
+        costUsd: day.costUsd,
+        projects: [...day.projects].map(([key, p]) => ({ key, ...p })).sort((a, b) => b.prompts - a.prompts || b.tokens - a.tokens),
         sessions: [...day.sessions]
           .map(([agentId, s]) => ({ agentId, ...s }))
           .sort((a, b) => b.prompts - a.prompts || b.tokens - a.tokens),
@@ -440,6 +571,7 @@ export function summarize(input: {
       .sort((a, b) => b.failed / b.calls - a.failed / a.calls || b.failed - a.failed)
       .slice(0, TOP),
     models: [...models.values()].sort((a, b) => b.prompts - a.prompts),
+    modelUsage: [...modelUsage.values()].sort((a, b) => b.tokens - a.tokens),
     projects: [...projects]
       .map(([key, row]) => ({
         key,
@@ -450,5 +582,24 @@ export function summarize(input: {
       }))
       .filter((row) => row.sessions > 0 || row.tokens > 0)
       .sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions),
+    heavySessions,
+    outcomes: {
+      ...outcomeCount,
+      byModel: [...outcomeByModel.values()]
+        .filter((m) => m.completed + m.canceled + m.failed >= MIN_TURNS_FOR_OUTCOMES)
+        .sort((a, b) => b.completed + b.canceled + b.failed - (a.completed + a.canceled + a.failed)),
+    },
+    approvalsByTool: [...byTool.values()]
+      .map((t) => ({
+        name: t.name,
+        kind: t.kind,
+        count: t.waits.length,
+        waitMs: Math.round(t.waits.reduce((a, b) => a + b, 0)),
+        medianMs: Math.round(median(t.waits)),
+        allowed: t.allowed,
+        denied: t.denied,
+      }))
+      .sort((a, b) => b.waitMs - a.waitMs)
+      .slice(0, TOP),
   };
 }

@@ -22,12 +22,23 @@ const statsSchema = z.object({
     costTurns: count,
     approvals: count,
     approvalWaitMs: count,
+    /** The equally long period before; null where its data does not cover that whole period. */
+    previous: z.object({
+      sessions: count.nullable(),
+      prompts: count.nullable(),
+      tokens: count.nullable(),
+      costUsd: z.number().nonnegative().nullable(),
+      approvalWaitMs: count.nullable(),
+      cacheHit: z.number().min(0).max(1).nullable(),
+    }),
   }),
   days: z.array(
     z.object({
       date: z.string(),
       prompts: count,
-      projects: z.array(z.object({ key: z.string(), prompts: count })),
+      tokens: count,
+      costUsd: z.number().nonnegative(),
+      projects: z.array(z.object({ key: z.string(), prompts: count, tokens: count, costUsd: z.number().nonnegative() })),
       sessions: z.array(z.object({ agentId: z.string(), prompts: count, tokens: count })),
     }),
   ),
@@ -49,9 +60,35 @@ const statsSchema = z.object({
     }),
   ),
   toolFailures: z.array(z.object({ name: z.string(), calls: count, failed: count })),
+  /** Prompts by each session's current model, back as far as saved chats go. */
   models: z.array(z.object({ provider: z.string(), model: z.string().nullable(), prompts: count })),
+  /** Recorded turns by the model each turn ran on. */
+  modelUsage: z.array(
+    z.object({ provider: z.string(), model: z.string().nullable(), turns: count, tokens: count, costUsd: z.number().nonnegative() }),
+  ),
   projects: z.array(
     z.object({ key: z.string(), name: z.string(), sessions: count, tokens: count, costUsd: z.number().nonnegative() }),
+  ),
+  /** Sessions that used the most recorded tokens in the range. */
+  heavySessions: z.array(
+    z.object({
+      agentId: z.string(),
+      prompts: count,
+      tokens: count,
+      costUsd: z.number().nonnegative(),
+      inputTokens: count,
+      cachedInputTokens: count,
+    }),
+  ),
+  outcomes: z.object({
+    completed: count,
+    canceled: count,
+    failed: count,
+    byModel: z.array(z.object({ provider: z.string(), model: z.string().nullable(), completed: count, canceled: count, failed: count })),
+  }),
+  /** Answered approvals by tool and request kind. Before 1.3 neither was recorded ("unclassified"). */
+  approvalsByTool: z.array(
+    z.object({ name: z.string(), kind: z.string(), count, waitMs: count, medianMs: count, allowed: count, denied: count }),
   ),
 });
 
