@@ -2,6 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { GridScreen } from "./client/grid-screen";
 import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
+import { StatsScreen } from "./client/stats-screen";
 import { setWorkspaceLayoutSource } from "./client/use-terminal-attention";
 
 export default function contribute(client: PluginClientContext) {
@@ -9,6 +10,7 @@ export default function contribute(client: PluginClientContext) {
   const removers = [
     client.addScreen({ id: "grid", title: "Session grid", Component: GridScreen }),
     client.addSettingsScreen({ id: "settings", title: "Session grid", icon: "LayoutGrid", Component: GridSettingsScreen }),
+    client.addScreen({ id: "stats", title: "Session stats", Component: StatsScreen }),
     client.addSidebarHeaderItem({ id: "grid", title: "Session grid", Component: GridSidebarItem }),
     client.addCommandCenterItem({
       id: "open-grid",
@@ -16,6 +18,13 @@ export default function contribute(client: PluginClientContext) {
       icon: "LayoutGrid",
       context: "global",
       onSelect: ({ openScreen }) => openScreen({ screenId: "grid" }),
+    }),
+    client.addCommandCenterItem({
+      id: "open-stats",
+      title: "Open session stats",
+      icon: "BarChart3",
+      context: "global",
+      onSelect: ({ openScreen }) => openScreen({ screenId: "stats" }),
     }),
   ];
   return () => {

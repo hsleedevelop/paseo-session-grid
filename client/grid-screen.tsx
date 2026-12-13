@@ -96,7 +96,10 @@ function buildRows(
 
 const filterRow = { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" } as const;
 
-export function GridScreen({ theme, layout, navigation, params, host }: PluginScreenProps) {
+export function GridScreen(props: PluginScreenProps) {
+  const { theme, layout, navigation, params, host } = props;
+  // Newer apps pass openScreen to screens; 0.19.1's types do not, so hide the Stats chip without it.
+  const openScreen = (props as { openScreen?: (input: { screenId: string }) => void }).openScreen;
   const { colors } = theme;
   const hosts = useHosts();
   const [prefs, setPrefs] = useGridPreferences();
@@ -211,6 +214,15 @@ export function GridScreen({ theme, layout, navigation, params, host }: PluginSc
               <Chip theme={theme} label="Rooms" selected={lobbyLayout === "rooms"} onPress={() => setPrefs({ lobbyLayout: "rooms" })} />
               <Chip theme={theme} label="Floors" selected={lobbyLayout === "floors"} onPress={() => setPrefs({ lobbyLayout: "floors" })} />
             </>
+          ) : null}
+          {typeof openScreen === "function" ? (
+            <Chip
+              theme={theme}
+              label="Stats"
+              leading={<Icon name="BarChart3" size={13} color={colors.accent} />}
+              selected={false}
+              onPress={() => openScreen({ screenId: "stats" })}
+            />
           ) : null}
           <Chip
             theme={theme}

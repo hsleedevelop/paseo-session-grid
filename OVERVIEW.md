@@ -24,6 +24,12 @@ The grid remembers on each device whether you last had the grid, Rooms or Floors
 
 The sprite art uses the [agent-lobby pixel renderer](https://github.com/linhmh8/agent-lobby/tree/411692e3b61dcd5d4c182279769e6e4d0776ec97/client/pixel).
 
+## Session stats
+
+The grid's **Stats** chip or **Open session stats** in the Command Center shows usage on the host the plugin is installed on, for today, 7 days or 30 days. It shows sessions and prompts per day colored by project (choose a day to list its sessions and open one), tokens, API-equivalent cost, approval wait time, cache hit rate, the most used skills and MCP servers (expand a server for its tools), tools that fail or are canceled most (5 or more calls), the model mix and per-project totals. Paseo's own sidebar and progress tool calls are left out of the MCP list unless you turn on **Paseo bookkeeping**.
+
+Sessions, skills and tool calls are read from the saved timelines of every chat on that host, so they cover as far back as those timelines go. Tokens, cost and approval waits are recorded from the moment the plugin first runs, and only providers that report them have them. Cost is the provider's API-equivalent figure, not what a subscription charges. Only names, statuses and times are stored, under `plugin-data/grid-view` in the Paseo home; tool input, output and prompt text are never stored. Other hosts are not included.
+
 ## Terminal status
 
 Terminals have a status when Paseo's terminal agent hooks are on for that host. Turn them on per host in Settings, Plugins, Session grid. When on, the host adds hook entries to the Claude Code, Codex and OpenCode configuration files on that machine and removes them when turned off. Agents that were already running need a restart to use them. Without hooks, or for prompts the hooks do not report such as Claude Code's choice and approval menus, the grid reads the visible screen of each terminal card to tell waiting from running. A terminal running Claude Code is marked with a Claude tag.
