@@ -128,16 +128,8 @@ export function StatsScreen(props: PluginScreenProps) {
         <Chip key={days} theme={theme} label={RANGE_LABEL[days]} selected={prefs.days === days} onPress={() => setPrefs({ days })} />
       ))}
       <Text style={[text(12, true), { marginLeft: 4 }]}>{host.label}</Text>
-      <View style={{ marginLeft: "auto", flexDirection: "row", gap: 8 }}>
-        {typeof openScreen === "function" ? (
-          <Chip
-            theme={theme}
-            label="Show Grid"
-            leading={<Icon name="LayoutGrid" size={13} color={colors.accent} />}
-            selected={false}
-            onPress={() => openScreen({ screenId: "grid" })}
-          />
-        ) : null}
+      <View style={{ marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Chip theme={theme} label="Refresh" leading={<Icon name="RefreshCw" size={13} color={colors.accent} />} selected={false} onPress={load} />
         <Chip
           theme={theme}
           label={guideOpen ? "Hide guide" : "How to read"}
@@ -145,7 +137,18 @@ export function StatsScreen(props: PluginScreenProps) {
           selected={guideOpen}
           onPress={() => setGuideOpen(!guideOpen)}
         />
-        <Chip theme={theme} label="Refresh" leading={<Icon name="RefreshCw" size={13} color={colors.accent} />} selected={false} onPress={load} />
+        {typeof openScreen === "function" ? (
+          <>
+            <View style={{ width: 1, alignSelf: "stretch", marginVertical: 4, backgroundColor: colors.border }} />
+            <Chip
+              theme={theme}
+              label="Show Grid"
+              leading={<Icon name="LayoutGrid" size={13} color={colors.accent} />}
+              selected={false}
+              onPress={() => openScreen({ screenId: "grid" })}
+            />
+          </>
+        ) : null}
       </View>
     </View>
   );
