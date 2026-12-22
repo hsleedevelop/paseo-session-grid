@@ -18,7 +18,7 @@ interface Element {
   getBoundingClientRect(): Rect;
   getAttribute(name: string): string | null;
   click(): void;
-  scrollTo(options: { top: number; behavior: "auto" | "smooth" }): void;
+  scrollBy(options: { top: number; behavior: "auto" | "smooth" }): void;
   animate(frames: object[], options: { duration: number; iterations: number }): unknown;
 }
 declare const document: { querySelectorAll(selector: string): Iterable<Element> };
@@ -35,7 +35,11 @@ const WORKSPACES_HEADER = "sidebar-workspaces-section-header";
 const NO_PROJECT_HEADER = "sidebar-no-project-group-header";
 const PROJECT_HEADER = "sidebar-project-row-";
 const STATUS_HEADER = "sidebar-status-group-";
+const DISPLAY_MENU = "sidebar-display-preferences-menu";
+const HOST_FILTER_PAGE = "sidebar-display-host-filter";
+const HOST_FILTER_ALL = "sidebar-host-filter-all";
 const OPEN_TIMEOUT_MS = 1500;
+const MENU_TIMEOUT_MS = 1000;
 const POLL_MS = 50;
 const SCROLL_TIMEOUT_MS = 2500;
 const SCROLL_POLL_MS = 100;
@@ -150,6 +154,40 @@ async function findRow(target: RevealTarget): Promise<Element | null> {
   return null;
 }
 
+async function waitFor(testId: string): Promise<Element | null> {
+  for (let waited = 0; waited < MENU_TIMEOUT_MS; waited += POLL_MS) {
+    const element = find(testId);
+    if (element) return element;
+    await wait(POLL_MS);
+  }
+  return null;
+}
+
+/**
+ * Adds a host to the sidebar's host filter or takes it out again, through Paseo's own display menu:
+ * the plugin API can only replace the whole filter. True when it changed the filter.
+ */
+async function setHostInFilter(hostId: string, shown: boolean): Promise<boolean> {
+  const trigger = find(DISPLAY_MENU);
+  if (!trigger) return false;
+  if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+  try {
+    (await waitFor(HOST_FILTER_PAGE))?.click();
+    const host = await waitFor(`sidebar-host-filter-${hostId}`);
+    // With no filter every host shows, and pressing one would hide all the others.
+    const filtering = find(HOST_FILTER_ALL)?.getAttribute("aria-checked") === "false";
+    if (!host || !filtering || host.getAttribute("aria-checked") !== String(!shown)) return false;
+    host.click();
+    await wait(POLL_MS);
+    return true;
+  } finally {
+    const open = find(DISPLAY_MENU);
+    if (open?.getAttribute("aria-expanded") === "true") open.click();
+    // The list and the closing menu both need to settle before the next search.
+    await wait(200);
+  }
+}
+
 function findScroller(element: Element): Element | null {
   for (let parent = element.parentElement; parent; parent = parent.parentElement) {
     const { overflowY } = window.getComputedStyle(parent);
@@ -168,10 +206,19 @@ async function scrollSettled(scroller: Element): Promise<void> {
   }
 }
 
-/** Scrolls the sidebar to a workspace and flashes its row. Throws with a message for the user. */
-export async function revealInSidebar(target: RevealTarget, flashColor: string): Promise<void> {
+/**
+ * Scrolls the sidebar to a workspace and flashes its row. A host that the sidebar's host filter
+ * leaves out is added to it, and `hostAdded` says so. Throws with a message for the user.
+ */
+export async function revealInSidebar(target: RevealTarget, flashColor: string): Promise<{ hostAdded: boolean }> {
   if (!(await openSidebar())) throw new Error("Could not open the sidebar.");
-  const row = await findRow(target);
+  let row = await findRow(target);
+  let hostAdded = false;
+  if (!row && (await setHostInFilter(target.hostId, true))) {
+    row = await findRow(target);
+    if (row) hostAdded = true;
+    else await setHostInFilter(target.hostId, false);
+  }
   if (!row) throw new Error("This workspace is not in the sidebar. Check the sidebar filters.");
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -180,7 +227,8 @@ export async function revealInSidebar(target: RevealTarget, flashColor: string):
     const rowRect = row.getBoundingClientRect();
     const viewTop = scroller.getBoundingClientRect().top;
     const centered = rowRect.top - viewTop - (scroller.clientHeight - rowRect.height) / 2;
-    scroller.scrollTo({ top: scroller.scrollTop + centered, behavior: reduceMotion ? "auto" : "smooth" });
+    // Not scrollTo: React Native Web replaces it on this element with one that ignores `top`.
+    scroller.scrollBy({ top: centered, behavior: reduceMotion ? "auto" : "smooth" });
     await scrollSettled(scroller);
   }
   row.animate(
@@ -192,4 +240,5 @@ export async function revealInSidebar(target: RevealTarget, flashColor: string):
     ],
     reduceMotion ? { duration: 1500, iterations: 1 } : { duration: 700, iterations: 2 },
   );
+  return { hostAdded };
 }

@@ -1,4 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
+import { useHosts } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import { Platform, Pressable } from "react-native";
@@ -8,6 +9,7 @@ import { revealInSidebar, type RevealTarget } from "./web";
 /** Shows the card's workspace in Paseo's sidebar and keeps the grid open. Web and desktop only. */
 export function RevealAction({ target, theme }: { target: RevealTarget; theme: PluginTheme }) {
   const toast = useToast();
+  const hosts = useHosts();
   // A second press while groups are opening would fold them again.
   const busy = useRef(false);
   if (Platform.OS !== "web") return null;
@@ -17,7 +19,11 @@ export function RevealAction({ target, theme }: { target: RevealTarget; theme: P
     if (busy.current) return;
     busy.current = true;
     try {
-      await revealInSidebar(target, theme.colors.accent);
+      const { hostAdded } = await revealInSidebar(target, theme.colors.accent);
+      if (hostAdded) {
+        const label = hosts.find((host) => host.serverId === target.hostId)?.label ?? "This host";
+        toast.show(`${label} is now shown in the sidebar`);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {

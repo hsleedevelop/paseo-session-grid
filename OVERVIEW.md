@@ -36,7 +36,7 @@ Terminals have a status when Paseo's terminal agent hooks are on for that host. 
 
 ## Actions
 
-On desktop and in browsers, every card has a locate button that scrolls Paseo's sidebar to the card's workspace and flashes its row while the grid stays open. It opens a closed sidebar, a folded group or "Show more" when the row is inside one. It works with the default sidebar view and does not change sidebar filters.
+On desktop and in browsers, every card has a locate button that scrolls Paseo's sidebar to the card's workspace and flashes its row while the grid stays open. It opens a closed sidebar, a folded group or "Show more" when the row is inside one. When the sidebar's host filter leaves out the card's host, the button adds that host to the filter and says so; it stays there until you remove it. Project and label filters are not changed. It works with the default sidebar view.
 
 Idle chat cards have Archive and Delete, and terminal cards have Close. Each asks for confirmation first. Delete is available only for agents on the host where the plugin is installed. Agents on other hosts can be archived.
 
