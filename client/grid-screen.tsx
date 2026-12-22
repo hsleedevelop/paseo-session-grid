@@ -44,6 +44,7 @@ import { useGridPreferences, type GridPreferences } from "./use-grid-preferences
 import { useScreenStates } from "./terminal-screen-state";
 import { useHostAgents, type AgentLiveMap } from "./use-host-agents";
 import { terminalHookStatus, useTerminalAttention } from "./use-terminal-attention";
+import { workspaceProject } from "./workspace-project";
 
 type GridItem = { kind: "agent"; ref: AgentRef } | { kind: "terminal"; ref: TerminalRef };
 type GridRow =
@@ -442,7 +443,10 @@ function GridView({
   // Workspace projects for the grid’s optional grouping.
   const workspaceGroups = useWorkspaces({
     hosts: queryHosts,
-    groupBy: (w) => ({ key: `${w.hostId}/${w.project.key}`, title: w.projectDisplayName }),
+    groupBy: (w) => {
+      const project = workspaceProject(w);
+      return { key: `${w.hostId}/${project.key}`, title: project.title };
+    },
   });
   const projectOfWorkspace = useMemo(() => {
     const map = new Map<string, { key: string; title: string }>();

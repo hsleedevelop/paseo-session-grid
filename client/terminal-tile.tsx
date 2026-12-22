@@ -16,6 +16,8 @@ import { isAgentTerminal, looksLikeClaude, markAgentTerminal, reportScreenState,
 import { providerColor } from "./palette";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useTerminalTail } from "./use-terminal-tail";
+import { RevealAction } from "./reveal-action";
+import { workspaceProject } from "./workspace-project";
 
 /** Redraws right after the hook fires are not new work. */
 const OUTPUT_GRACE_MS = 1_500;
@@ -37,7 +39,9 @@ export function TerminalTile(props: {
   const paseo = usePaseo();
   const snapshot = useTerminal(terminal);
   const workspace = useWorkspace(snapshot?.workspace ?? "", (w) => ({
-    project: w.projectDisplayName,
+    project: workspaceProject(w).title,
+    projectName: w.project ? w.projectDisplayName : null,
+    pinned: w.pinnedAt !== null,
     branch: w.branch,
     name: w.title ?? w.name,
     kind: w.kind,
@@ -114,7 +118,22 @@ export function TerminalTile(props: {
           <Icon name="Bot" size={14} color={providerColor(theme, "claude")} />
         ) : undefined
       }
-      actions={density === "simple" ? undefined : <TerminalCloseAction terminal={terminal} theme={theme} title={snapshot.title} />}
+      actions={
+        <>
+          {workspace ? (
+            <RevealAction
+              theme={theme}
+              target={{
+                hostId: terminal.hostId,
+                workspaceId: snapshot.workspace.id,
+                projectName: workspace.projectName,
+                pinned: workspace.pinned,
+              }}
+            />
+          ) : null}
+          {density === "simple" ? null : <TerminalCloseAction terminal={terminal} theme={theme} title={snapshot.title} />}
+        </>
+      }
       statusIcon={
         <StatusRing
           color={state === "terminal" ? colors.foregroundMuted : statusColor(theme, state)}

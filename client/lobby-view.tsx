@@ -10,6 +10,7 @@ import { LobbyProjectRoom } from "./lobby-room";
 import { useHostOfficeStyles } from "./host-office-style";
 import { OfficeMoodTicker, useLobbyNow } from "./office-mood-ticker";
 import type { AgentLiveMap } from "./use-host-agents";
+import { workspaceProject } from "./workspace-project";
 
 interface LobbyViewProps {
   theme: PluginTheme;
@@ -32,7 +33,10 @@ export function LobbyView({
   const roomWidth = width > 0 ? Math.max(0, (width - 36) / 2) : undefined;
   const projectGroups = useWorkspaces({
     hosts: hostIds,
-    groupBy: workspace => ({ key: "project/" + workspace.project.key, title: workspace.projectDisplayName }),
+    groupBy: workspace => {
+      const project = workspaceProject(workspace);
+      return { key: "project/" + project.key, title: project.title };
+    },
   });
   const { projectsByWorkspace, workspaceCounts } = useMemo(() => {
     const projectsByWorkspace = new Map<string, { key: string; title: string }>();

@@ -8,6 +8,8 @@ import { capitalize, modelLabel } from "./tool-detail";
 import { IdleActions } from "./idle-actions";
 import { useAgentTail, type TailLine } from "./use-agent-tail";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
+import { RevealAction } from "./reveal-action";
+import { workspaceProject } from "./workspace-project";
 
 const BODY_LINES: Record<Density, number> = { simple: 0, standard: 3, detailed: 6 };
 
@@ -63,7 +65,9 @@ export function AgentTile(props: {
   const { agent, theme, density, navigation } = props;
   const snapshot = useAgent(agent);
   const workspace = useWorkspace(snapshot?.workspace ?? "", (w) => ({
-    project: w.projectDisplayName,
+    project: workspaceProject(w).title,
+    projectName: w.project ? w.projectDisplayName : null,
+    pinned: w.pinnedAt !== null,
     branch: w.branch,
     name: w.title ?? w.name,
     kind: w.kind,
@@ -150,9 +154,22 @@ export function AgentTile(props: {
       hostLabel={props.hostLabel}
       kindIcon="MessageCircle"
       actions={
-        filter === "idle" && density !== "simple" ? (
-          <IdleActions agent={agent} theme={theme} canDelete={agent.hostId === props.pluginHostId} />
-        ) : undefined
+        <>
+          {workspace ? (
+            <RevealAction
+              theme={theme}
+              target={{
+                hostId: agent.hostId,
+                workspaceId: snapshot.workspace.id,
+                projectName: workspace.projectName,
+                pinned: workspace.pinned,
+              }}
+            />
+          ) : null}
+          {filter === "idle" && density !== "simple" ? (
+            <IdleActions agent={agent} theme={theme} canDelete={agent.hostId === props.pluginHostId} />
+          ) : null}
+        </>
       }
       statusIcon={
         <StatusRing

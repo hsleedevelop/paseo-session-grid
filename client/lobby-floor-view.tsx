@@ -12,6 +12,7 @@ import { officeStyles, useHostOfficeStyles } from "./host-office-style";
 import { OfficeMoodTicker, useLobbyNow } from "./office-mood-ticker";
 import { statusColor } from "./palette";
 import type { AgentLiveMap } from "./use-host-agents";
+import { workspaceProject } from "./workspace-project";
 
 interface LobbyFloorViewProps {
   theme: PluginTheme;
@@ -39,7 +40,7 @@ export function LobbyFloorView({ theme, navigation, hostIds, hostLabel, matching
   const [project, setProject] = useState<string | null>(null);
   const projectGroups = useWorkspaces({
     hosts: hostIds,
-    groupBy: workspace => ({ key: workspace.project.key, title: workspace.projectDisplayName }),
+    groupBy: workspaceProject,
   });
   const projectsByWorkspace = useMemo(() => {
     const result = new Map<string, { key: string; title: string }>();

@@ -171,6 +171,8 @@ Paseo에 연결된 모든 호스트의 **실행 중 세션(agent + terminal)** �
 
 ### 5.4a Idle 카드 액션 (2026-12-05 추가)
 
+- 모든 카드(Simple 포함) 오른쪽 아래에 **Reveal in sidebar** 아이콘 버튼(web·데스크톱만). 그리드를 연 채로 Paseo 사이드바를 그 워크스페이스 행으로 스크롤하고 행을 깜빡인다. 닫힌 사이드바, 접힌 그룹, "Show more"는 필요한 것만 펼치고, 찾지 못하면 되돌린 뒤 토스트로 알린다. 필터는 바꾸지 않는다. 공식 API가 없어 `client/web.ts`가 앱 DOM의 test ID를 읽는다(Paseo 0.22.3 소스 기준). 기본 사이드바 뷰만 지원.
+- 프로젝트 없는 워크스페이스(`project: null`, Paseo 0.22)는 `client/workspace-project.ts`에서 "No project"로 묶는다.
 - Idle 채팅 카드(Standard·Detailed) 오른쪽 아래에 **Archive**, **Delete** 버튼. 누르면 확인 창(Paseo `Modal`)을 띄우고 확인해야 실행한다. 결과는 토스트.
 - Archive: `getPaseoClient(host).agents.ref(id).archive()`. 모든 호스트.
 - Delete: SDK `PaseoApi`에 삭제가 없어(`deleteAgent`는 내부 `DaemonClientCore`에만 있음) 플러그인 서버 RPC `agent.delete`가 `paseo agent delete <UUID> --json`을 실행한다. 서버는 플러그인 호스트에서만 돌므로 **로컬 호스트 agent에만 Delete를 보인다**. 안전장치: 입력은 전체 UUID만(접두사 매칭 방지), 실행 직전 서버가 상태를 다시 읽어 `idle`이 아니면 거부(CLI delete는 실행 중이면 중단 후 삭제하기 때문). CLI 경로는 `PASEO_HOOK_CLI` → `paseo` → `~/.local/bin/paseo` 순.
