@@ -8,6 +8,6 @@
     "assets/floors.png"
   ],
   "requirements": {
-    "paseo": ">=0.19.1"
+    "paseo": ">=0.22.2"
   }
 }
