@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import type { ReactNode } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, Pressable, Text, View } from "react-native";
 import type { Density } from "./filters";
 import { withAlpha } from "./palette";
 import { useStatusMotion, type Motion } from "./status-motion";
@@ -140,7 +140,13 @@ export function TileFrame(props: {
         onPress={props.onPress}
         // `hovered` is set by React Native Web; native platforms never hover and skip the highlight.
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => ({
-          ...StyleSheet.absoluteFillObject,
+          // Spelled out: absoluteFillObject is gone from the app's React Native, which left
+          // this layer without a size on phones, so presses never reached it.
+          position: "absolute",
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
           borderRadius: 10,
           borderWidth: 1,
           borderColor: props.highlight ?? (hovered ? withAlpha(colors.accent, 0.55) : colors.border),
