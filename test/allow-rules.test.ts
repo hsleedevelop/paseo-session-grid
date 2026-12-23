@@ -51,7 +51,7 @@ test("a rule needs three allowed requests, and counts one request once", () => {
   assert.deepEqual(suggest([{ command: "tsc; tsc" }, { command: "tsc", wait: 20 }, { command: "tsc" }]), [{ rule: "Bash(tsc *)", allowed: 3, waitMs: 40_000 }]);
 });
 
-test("a person's denial blocks a rule, an automatic cancel does not", () => {
+test("a person's denial blocks a rule, an automatic answer counts for nothing", () => {
   const allowed = [{ command: "git add a" }, { command: "git add b" }, { command: "git add c" }];
   assert.deepEqual(suggest([...allowed, { command: "git add d > log", behavior: "deny" }]), []);
   assert.equal(suggest([...allowed, { command: "git add d", behavior: "deny", wait: 0 }]).length, 1);

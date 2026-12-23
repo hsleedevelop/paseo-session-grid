@@ -16,8 +16,8 @@ export type BashCall = { callId: string; at: string; command: string };
 export type AllowRule = { rule: string; allowed: number; waitMs: number };
 
 const MIN_ALLOWED = 3;
-/** A denial this soon after the request is an automatic cancel, not a person's answer. */
-const AUTO_DENY_MS = 1000;
+/** An answer this soon after the request is automatic, not a person's, and kept nobody waiting. */
+const AUTO_ANSWER_MS = 1000;
 /** How long after the answer a call without a recorded ID may finish and still be taken as the one approved. */
 const MATCH_WINDOW_MS = 30_000;
 
@@ -169,7 +169,7 @@ function mcpRules(name: string): string[] {
   return tool && !NEVER_MCP_TOOL.test(tool) ? [name] : [];
 }
 
-/** Tool approvals paired with their answers; open requests, questions, plans and automatic cancels are left out. */
+/** Tool approvals paired with their answers; open requests, questions, plans and automatic answers are left out. */
 export function answeredApprovals(records: ApprovalRecord[]): AnsweredApproval[] {
   const requested = new Map<string, Extract<ApprovalRecord, { t: "req" }>>();
   const answered: AnsweredApproval[] = [];
@@ -182,7 +182,7 @@ export function answeredApprovals(records: ApprovalRecord[]): AnsweredApproval[]
     requested.delete(row.id);
     if (req?.kind !== "tool") continue;
     const waitMs = Math.max(0, Date.parse(row.at) - Date.parse(req.at));
-    if (row.behavior === "deny" && waitMs <= AUTO_DENY_MS) continue;
+    if (waitMs <= AUTO_ANSWER_MS) continue;
     answered.push({ ...req, answeredAt: row.at, behavior: row.behavior, waitMs });
   }
   return answered;
