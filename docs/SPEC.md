@@ -18,7 +18,7 @@ Paseo에 연결된 모든 호스트의 **실행 중 세션(agent + terminal)** �
 
 **비목표 (v1)**
 
-- 타일 안에서 입력, 프롬프트 전송, 권한 응답. 그리드는 읽기 전용 관제판이다.
+- 타일 안에서 프롬프트 전송. (권한 응답과 선택형 질문 답변은 1.6에서 지원한다. 12장)
 - 터미널 안 CLI의 provider 자동 판별(Claude인지 Codex인지). 7.3 참고.
 - 아카이브된 세션, 과거 세션 히스토리.
 - 서버(daemon) 측 코드. v1은 client entry만 쓴다.
@@ -143,7 +143,7 @@ Paseo에 연결된 모든 호스트의 **실행 중 세션(agent + terminal)** �
 
 ### 5.4 타일
 
-**카드 모양 (2026-12-05 변경, better-paseo Tasks 카드 참고)**: 위에서부터 `프로젝트 › 워크스페이스` 경로 줄(+All일 때 호스트) → 상태 링 + 2줄 제목 → pill 줄(provider 아이콘·모델·thinking, 브랜치, Detailed는 모드·worktree·subagent·백그라운드·라벨) → Waiting이면 `── Awaiting approval · 20m ──` 구분선 배너와 `도구 · 명령/경로` → 본문 미리보기 → `🕒 14:50  ⧗ 20m 28s`(마지막 활동 시각, 실행 중 턴 경과). 상태 링: Waiting 주황 빈 링, Running 강조색 채움, Finished 초록 채움, Error 빨강, Idle 회색. Waiting·Error 카드는 테두리와 옅은 배경도 상태 색. 제목 오른쪽에 상태 색 배지(Waiting/Running/…). 모델 pill은 provider 브랜드 색(Claude #D97757, Codex #10A37F), 브랜치 pill은 강조색으로 tint. 터미널은 보라(#A78BFA). Allow/Deny 버튼은 넣지 않았다(읽기 전용 원칙, 2장 비목표).
+**카드 모양 (2026-12-05 변경, better-paseo Tasks 카드 참고)**: 위에서부터 `프로젝트 › 워크스페이스` 경로 줄(+All일 때 호스트) → 상태 링 + 2줄 제목 → pill 줄(provider 아이콘·모델·thinking, 브랜치, Detailed는 모드·worktree·subagent·백그라운드·라벨) → Waiting이면 `── Awaiting approval · 20m ──` 구분선 배너와 `도구 · 명령/경로` → 본문 미리보기 → `🕒 14:50  ⧗ 20m 28s`(마지막 활동 시각, 실행 중 턴 경과). 상태 링: Waiting 주황 빈 링, Running 강조색 채움, Finished 초록 채움, Error 빨강, Idle 회색. Waiting·Error 카드는 테두리와 옅은 배경도 상태 색. 제목 오른쪽에 상태 색 배지(Waiting/Running/…). 모델 pill은 provider 브랜드 색(Claude #D97757, Codex #10A37F), 브랜치 pill은 강조색으로 tint. 터미널은 보라(#A78BFA). Allow/Deny 버튼은 1.6에서 추가했다(12장).
 
 이하 원래 설계(본문 규칙은 유지):
 
@@ -355,3 +355,25 @@ paseo-grid-view/
 - agent 1개에 프롬프트를 보내 타일에서 스트리밍 확인. 터미널에서 `claude` 실행 후 타일 반영 확인.
 - 넓은 창 / compact 창, 라이트 / 다크 테마.
 - 클라이언트 감사: `rg -n "document\.|window\.|localStorage|navigator\.|<[a-z]+[ >]|className=|onClick=" client/` 결과 0건.
+
+## 12. 대기 세션 처리와 무출력 표시 (1.6, 2026-12-24)
+
+**카드에서 답하기**
+
+- 도구 승인(`tool`)과 선택형 질문(`question`)만 카드에서 답한다. 플랜과 모드 변경은 허용하면 실행 모드까지 바뀌므로 세션을 열어 답한다.
+- 카드에 전문이 보이는 90자 이하 한 줄 명령만 카드에 Deny/Allow를 바로 둔다. 나머지는 Review에서 요청 전문을 보여 준 뒤 허용받는다.
+- `respondToPermission`은 거절된 응답을 알려 주지 않는다. 요청이 `pendingPermissions`에서 사라져야 성공으로 보고, 15초 안에 안 사라지면 오류를 띄우고 버튼을 되살린다.
+- 질문 답은 Paseo 앱과 같은 형식으로 질문 원문과 header 두 키에 모두 넣는다.
+
+**다음 대기 세션 (`Mod+Shift+.`)**
+
+- 온라인 호스트 전체에서 가장 오래 기다린 세션부터 열고, 끝에 닿으면 처음으로 돌아간다. 그리드 필터와 무관하다.
+- 액션의 `run()`은 호스트 목록도 에이전트 이동도 쓸 수 없어 작은 화면을 거친다.
+- 호스트마다 플러그인 사본이 따로 뜨고 단축키는 활성 호스트의 사본에서 실행되므로, 마지막 위치는 `globalThis`에 두고 함께 쓴다.
+- background 세션은 카드가 없지만 승인을 기다리면 대기 수와 순회에 넣는다.
+
+**무출력 표시**
+
+- 실행 중인데 기준 시간(기본 10분, 끔/5/10/20/30, 기기별) 동안 `updatedAt`이 그대로면 `No output for 12m`와 실행 중인 도구를 표시한다. 상태는 Running 그대로다.
+- 서브에이전트나 백그라운드 작업이 있으면 표시하지 않는다.
+- `updatedAt`은 호스트 시계 기준이라, 바뀌는 것을 한 번이라도 본 뒤에는 이 기기에서 본 시각을 쓴다.

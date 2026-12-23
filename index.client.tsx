@@ -1,8 +1,10 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { NextWaitingScreen } from "./client/next-waiting-screen";
 import { GridScreen } from "./client/grid-screen";
 import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
 import { StatsScreen } from "./client/stats-screen";
+import { NEXT_WAITING_SCREEN, nextWaitingScreen } from "./client/waiting-queue";
 import { setWorkspaceLayoutSource } from "./client/use-terminal-attention";
 
 export default function contribute(client: PluginClientContext) {
@@ -11,6 +13,16 @@ export default function contribute(client: PluginClientContext) {
     client.addScreen({ id: "grid", title: "Session grid", Component: GridScreen }),
     client.addSettingsScreen({ id: "settings", title: "Session grid", icon: "LayoutGrid", Component: GridSettingsScreen }),
     client.addScreen({ id: "stats", title: "Session stats", Component: StatsScreen }),
+    client.addScreen({ id: NEXT_WAITING_SCREEN, title: "Next waiting session", Component: NextWaitingScreen }),
+    client.addAction({
+      id: "next-waiting",
+      title: "Open next waiting session",
+      icon: "BellRing",
+      context: "global",
+      run: ({ openScreen }) => openScreen(nextWaitingScreen()),
+    }),
+    client.addKeybinding({ action: "next-waiting", combo: "Mod+Shift+." }),
+    client.addCommandCenterItem({ id: "next-waiting", action: "next-waiting", keywords: ["approval", "question", "inbox"] }),
     client.addSidebarHeaderItem({ id: "grid", title: "Session grid", Component: GridSidebarItem }),
     client.addCommandCenterItem({
       id: "open-grid",

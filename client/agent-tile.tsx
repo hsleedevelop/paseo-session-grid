@@ -5,9 +5,10 @@ import { agentStatusFilter, clockTime, elapsed, STATUS_LABEL, type Density } fro
 import { projectColor, providerColor, statusColor } from "./palette";
 import { StatusRing, TileFrame, type Banner, type BodyLine, type Meta, type Pill } from "./tile";
 import { capitalize, modelLabel } from "./tool-detail";
+import { AnswerActions } from "./answer-actions";
 import { IdleActions } from "./idle-actions";
 import { useAgentTail, type TailLine } from "./use-agent-tail";
-import { liveKey, type AgentLiveMap } from "./use-host-agents";
+import { liveKey, type AgentLive, type AgentLiveMap } from "./use-host-agents";
 import { RevealAction } from "./reveal-action";
 import { workspaceProject } from "./workspace-project";
 
@@ -50,6 +51,11 @@ function bodyLines(lines: readonly TailLine[], density: Density): BodyLine[] {
 /** Labels Paseo sets for its own bookkeeping; not useful on a card. */
 const isInternalLabel = (label: string) => label.startsWith("paseo.");
 
+/** Silent for too long, with nothing known to be working or waiting behind it. */
+function stalled(live: AgentLive, backgroundWork: number, minutes: number, now: number): boolean {
+  return minutes > 0 && live.subagents.length === 0 && backgroundWork === 0 && now - live.lastOutputAt >= minutes * 60_000;
+}
+
 export function AgentTile(props: {
   agent: AgentRef;
   theme: PluginTheme;
@@ -58,6 +64,8 @@ export function AgentTile(props: {
   hostLabel: string | null;
   now: number;
   live: AgentLiveMap;
+  /** Minutes without output before a running session is marked; 0 never marks it. */
+  stallMinutes: number;
   /** The plugin's own host: delete is offered only for its agents. */
   pluginHostId: string;
   navigation: PluginScreenProps["navigation"];
@@ -118,13 +126,23 @@ export function AgentTile(props: {
     const needsReply = Boolean(live?.awaitingReplySince) && pending.length === 0 && snapshot.attentionReason !== "permission";
     const since = elapsed(live?.attentionSince ?? null, props.now);
     banner = {
-      text: `${needsReply ? "Awaiting reply" : "Awaiting approval"}${pending.length > 1 ? ` (${pending.length})` : ""}${since ? ` · ${since}` : ""}`,
+      text: `${needsReply ? "Awaiting reply" : pending[0]?.request.kind === "question" ? "Awaiting answer" : "Awaiting approval"}${pending.length > 1 ? ` (${pending.length})` : ""}${since ? ` · ${since}` : ""}`,
       tone: "warning",
       label: density === "simple" ? undefined : pending[0]?.name,
       detail: pending[0]?.target ?? null,
     };
   } else if (filter === "error" && density !== "simple") {
     banner = { text: "Error", tone: "danger" };
+  } else if (filter === "running" && live && stalled(live, snapshot.backgroundWork.count, props.stallMinutes, props.now)) {
+    // A long build is silent too, so name the tool that is still running.
+    const last = tail.lines[tail.lines.length - 1];
+    const tool = last?.kind === "tool" && last.text.startsWith("… ") ? last.text.slice(2) : null;
+    banner = {
+      text: `No output for ${Math.floor((props.now - live.lastOutputAt) / 60_000)}m`,
+      tone: "warning",
+      label: density !== "simple" && tool ? "Running" : undefined,
+      detail: tool,
+    };
   }
 
   const meta: Meta[] = [];
@@ -166,6 +184,7 @@ export function AgentTile(props: {
               }}
             />
           ) : null}
+          {pending[0] ? <AnswerActions key={pending[0].id} agent={agent} pending={pending[0]} theme={theme} inline={density !== "simple"} /> : null}
           {filter === "idle" && density !== "simple" ? (
             <IdleActions agent={agent} theme={theme} canDelete={agent.hostId === props.pluginHostId} />
           ) : null}

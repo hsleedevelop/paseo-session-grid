@@ -32,6 +32,9 @@ export function GridSidebarItem({ currentScreen, openScreen, theme }: PluginSide
     if (group.key !== "none") counts.set(group.key, (counts.get(group.key) ?? 0) + group.items.length);
   }
 
+  // Background sessions have no card, but one waiting for an approval still needs an answer.
+  const hidden = [...live.values()].filter((agent) => agent.background && agent.pending.length > 0).length;
+  if (hidden > 0) counts.set("waiting", (counts.get("waiting") ?? 0) + hidden);
   const badges = SHOWN.filter((status) => (counts.get(status) ?? 0) > 0);
   const trailing =
     badges.length > 0 ? (

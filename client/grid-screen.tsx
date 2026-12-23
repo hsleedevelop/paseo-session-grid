@@ -2,6 +2,7 @@ import type { PluginAgentSnapshot, PluginTerminalSnapshot } from "@getpaseo/plug
 import {
   useAgents,
   useHosts,
+  useSettings,
   useTerminals,
   useWorkspaces,
   type AgentRef,
@@ -33,6 +34,7 @@ import {
   type AgentStatusFilter,
   type RadioStatus,
 } from "./filters";
+import { DEFAULT_STALL_MINUTES, STALL_SETTINGS } from "../shared/stall";
 import { LobbyFloorView } from "./lobby-floor-view";
 import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
@@ -42,7 +44,8 @@ import { useAppActive } from "./use-app-active";
 import { useConversationSearch } from "./use-conversation-search";
 import { useGridPreferences, type GridPreferences } from "./use-grid-preferences";
 import { useScreenStates } from "./terminal-screen-state";
-import { useHostAgents, type AgentLiveMap } from "./use-host-agents";
+import { currentLive, useHostAgents, type AgentLiveMap } from "./use-host-agents";
+import { nextWaitingScreen, waitingQueue } from "./waiting-queue";
 import { terminalHookStatus, useTerminalAttention } from "./use-terminal-attention";
 import { workspaceProject } from "./workspace-project";
 
@@ -98,9 +101,7 @@ function buildRows(
 const filterRow = { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" } as const;
 
 export function GridScreen(props: PluginScreenProps) {
-  const { theme, layout, navigation, params, host } = props;
-  // Newer apps pass openScreen to screens; 0.19.1's types do not, so hide the Stats chip without it.
-  const openScreen = (props as { openScreen?: (input: { screenId: string }) => void }).openScreen;
+  const { theme, layout, navigation, params, host, openScreen } = props;
   const { colors } = theme;
   const hosts = useHosts();
   const [prefs, setPrefs] = useGridPreferences();
@@ -126,6 +127,7 @@ export function GridScreen(props: PluginScreenProps) {
     [selectedHost, onlineHostIds],
   );
   const live = useHostAgents(queryHosts, appActive);
+  const waitingCount = waitingQueue(currentLive(onlineHostIds)).length;
   const hostLabel = useCallback(
     (hostId: string) => hosts.find((h) => h.serverId === hostId)?.label ?? hostId,
     [hosts],
@@ -216,15 +218,23 @@ export function GridScreen(props: PluginScreenProps) {
               <Chip theme={theme} label="Floors" selected={lobbyLayout === "floors"} onPress={() => setPrefs({ lobbyLayout: "floors" })} />
             </>
           ) : null}
-          {typeof openScreen === "function" ? (
+          {waitingCount > 0 ? (
             <Chip
               theme={theme}
-              label="Stats"
-              leading={<Icon name="BarChart3" size={13} color={colors.accent} />}
+              label="Next waiting"
+              count={waitingCount}
+              leading={<Icon name="BellRing" size={13} color={colors.statusWarning} />}
               selected={false}
-              onPress={() => openScreen({ screenId: "stats" })}
+              onPress={() => openScreen(nextWaitingScreen())}
             />
           ) : null}
+          <Chip
+            theme={theme}
+            label="Stats"
+            leading={<Icon name="BarChart3" size={13} color={colors.accent} />}
+            selected={false}
+            onPress={() => openScreen({ screenId: "stats" })}
+          />
           <Chip
             theme={theme}
             label={lobby ? "Show Grid" : "Show Lobby"}
@@ -436,7 +446,9 @@ function GridView({
   const [width, setWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [visibleKeys, setVisibleKeys] = useState<ReadonlySet<string>>(() => new Set());
-  const now = useNow(density !== "simple" && appActive);
+  const stall = useSettings(STALL_SETTINGS);
+  const stallMinutes = stall.status === "ready" ? stall.values.minutes : DEFAULT_STALL_MINUTES;
+  const now = useNow((density !== "simple" || stallMinutes > 0) && appActive);
   const list = useRef<NativeFlatList<GridRow>>(null);
   const restoreOffset = useRef(gridOffset.current);
 
@@ -640,7 +652,7 @@ function GridView({
                     return (
                       <View key={item.ref.key} style={{ width: `${100 / columns}%` }}>
                         {item.kind === "agent" ? (
-                          <AgentTile agent={item.ref} now={now} live={live} pluginHostId={host.id} {...common} />
+                          <AgentTile agent={item.ref} now={now} live={live} stallMinutes={stallMinutes} pluginHostId={host.id} {...common} />
                         ) : (
                           <TerminalTile terminal={item.ref} {...common} />
                         )}

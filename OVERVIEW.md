@@ -6,6 +6,14 @@ Each card has the project and workspace, a status ring, the title, the model and
 
 Simple, Standard and Detailed change how much a card shows. Simple keeps the title and status. Standard adds the project, model, branch and a short preview where tool steps fold into one line. Detailed lists every tool call and adds the mode, worktree, subagent, background work and label tags.
 
+A running session that has produced no output for 10 minutes is marked **No output for 10m** with the tool that is still running, because a long build is silent too. Sessions with running subagents or background work are not marked. Change the time or turn it off in Settings, Plugins, Session grid.
+
+## Answering from the grid
+
+A card that waits for a tool approval has **Deny** and **Allow** when the whole command fits on the card, and **Review** when it does not; Review shows the full request first. A card that waits for a choice question has **Answer**. This works for sessions on every connected host. Plans and mode changes are answered in the session, because allowing them also changes how the agent runs.
+
+**Open next waiting session** (Cmd+Shift+. on macOS, Ctrl+Shift+. elsewhere) opens the session that has waited longest on any connected host, and the next one each time you press it. It is also in the Command Center and on the grid as **Next waiting**. Change the keys in Settings, Shortcuts. Background sessions have no card, but one that waits for an approval is counted and opened too.
+
 ## Filters
 
 The bar at the top picks one host or all of them, chats or terminals, main sessions or subagents, and one status. The Idle and Closed chips each add sessions to the selected status and start off. Closed shows saved conversations whose runtime has stopped. A closed conversation with an unread completion still appears under Finished. You can also filter by provider, sort by status, recent activity, creation time or name, and group cards by project or host. Search matches titles, projects, workspaces, branches, models, labels and hosts, and the recent conversation of each chat (its last 200 timeline items). Your choices are kept on each device.
@@ -44,4 +52,4 @@ Idle chat cards have Archive and Delete, and terminal cards have Close. Each ask
 
 The grid reads session lists, timelines, terminal screens and pending approvals from each connected host through the Paseo app's own connections, and sends nothing outside Paseo. While the grid is open it subscribes to visible chats with live runtimes, fetches closed chat previews from the saved timeline and reads visible terminals once a second. Pending approvals are checked every two seconds while the grid or the sidebar row is shown. Terminal output is polled, not streamed. Subagents that started before the app connected appear when they next produce output.
 
-Requires Paseo 0.19.1 or later on the app and on each host.
+Requires Paseo 0.22.2 or later on the app and on each host.

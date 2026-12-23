@@ -2,12 +2,15 @@ import { getPaseoClient } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
 import { latestGenUiReply } from "./genui-reply";
 import { toolTarget } from "./tool-detail";
+import { shared } from "./shared-state";
 import { runningSubagents, useProviderSubagents, type ProviderSubagent } from "./use-provider-subagents";
 
 export interface PendingPermission {
   id: string;
   name: string;
   target: string | null;
+  /** The whole request, for answering it from the card. */
+  request: PermissionRequest;
 }
 
 /** Live fields the client store does not carry: pending approvals and the running turn's start. */
@@ -16,6 +19,10 @@ export interface AgentLive {
   turnStartedAt: string | null;
   attentionSince: string | null;
   awaitingReplySince: string | null;
+  /** Hidden from Paseo's lists and from the grid's cards, but its approvals still block work. */
+  background: boolean;
+  /** When the agent last produced output, in this device's time. */
+  lastOutputAt: number;
   /** Provider subagents running inside this agent, from push events. */
   subagents: readonly ProviderSubagent[];
 }
@@ -29,7 +36,7 @@ const MAX_PAGES = 5;
 
 async function listOpenAgents(hostId: string) {
   const agents = getPaseoClient(hostId).agents;
-  const filter = { statuses: ["initializing", "running", "idle", "error"] as ("initializing" | "running" | "idle" | "error")[] };
+  const filter = { includeBackground: true, statuses: ["initializing", "running", "idle", "error"] as ("initializing" | "running" | "idle" | "error")[] };
   let page = await agents.list({ filter, page: { limit: PAGE_LIMIT } });
   const entries = [...page.entries];
   for (let index = 1; index < MAX_PAGES && page.pageInfo.hasMore && page.pageInfo.nextCursor; index++) {
@@ -45,6 +52,7 @@ const POLL_MS = 2_000;
 const REPLY_CHECKS_PER_HOST = 4;
 const REPLY_RETRY_MS = 30_000;
 type ListedAgent = Awaited<ReturnType<typeof listOpenAgents>>[number]["agent"];
+export type PermissionRequest = ListedAgent["pendingPermissions"][number];
 
 interface ReplyCheck {
   updatedAt: string;
@@ -53,7 +61,7 @@ interface ReplyCheck {
   retryAt: number;
 }
 
-const replyChecks = new Map<string, Map<string, ReplyCheck>>();
+const replyChecks = shared.replyChecks as Map<string, Map<string, ReplyCheck>>;
 const scanningHosts = new Set<string>();
 
 /*
@@ -69,16 +77,34 @@ const byHost = new Map<string, ReadonlyMap<string, AgentLive>>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let inFlight = false;
 
-function toLive(agent: ListedAgent, awaitingReplySince: string | null): AgentLive {
+/**
+ * `updatedAt` moves with every streamed event, but on the host's clock. Once this device has seen it
+ * move, the time it was seen counts instead, so a host with a wrong clock does not look stalled.
+ */
+const outputSeen = new Map<string, { updatedAt: string; at: number }>();
+
+function lastOutputAt(key: string, updatedAt: string): number {
+  const seen = outputSeen.get(key);
+  if (seen?.updatedAt === updatedAt) return seen.at;
+  const at = seen ? Date.now() : Math.min(Date.now(), Date.parse(updatedAt));
+  outputSeen.set(key, { updatedAt, at });
+  return at;
+}
+
+function toLive(hostId: string, agent: ListedAgent, awaitingReplySince: string | null): AgentLive {
   return {
     pending: agent.pendingPermissions.map((request) => ({
       id: request.id,
       name: request.title ?? request.name,
       target: request.detail ? toolTarget(request.detail) : (request.description ?? null),
+      request,
     })),
     turnStartedAt: agent.activeTurn?.startedAt ?? null,
-    attentionSince: awaitingReplySince ?? agent.attentionTimestamp ?? null,
+    // An agent stops producing output when it asks, so without a timestamp its last output is the time it asked.
+    attentionSince: awaitingReplySince ?? agent.attentionTimestamp ?? (agent.pendingPermissions.length > 0 ? agent.updatedAt : null),
     awaitingReplySince,
+    background: agent.background ?? false,
+    lastOutputAt: lastOutputAt(liveKey(hostId, agent.id), agent.updatedAt),
     subagents: [],
   };
 }
@@ -108,7 +134,7 @@ function updateHostAgents(hostId: string, entries: Awaited<ReturnType<typeof lis
       if (check.retryAt <= now) candidates.push({ agent, check });
       awaitingReplySince = check.since;
     }
-    live.set(liveKey(hostId, agent.id), toLive(agent, awaitingReplySince));
+    live.set(liveKey(hostId, agent.id), toLive(hostId, agent, awaitingReplySince));
   }
 
   replyChecks.set(hostId, checks);
@@ -167,6 +193,28 @@ function subscribe(subscriber: Subscriber): () => void {
       timer = null;
     }
   };
+}
+
+/** Reads the hosts now instead of at the next poll. Resolves to the hosts that could not be read. */
+export async function refreshHosts(hostIds: readonly string[]): Promise<string[]> {
+  const failed: string[] = [];
+  await Promise.all(
+    hostIds.map(async (hostId) => {
+      try {
+        updateHostAgents(hostId, await listOpenAgents(hostId));
+      } catch {
+        byHost.delete(hostId);
+        failed.push(hostId);
+      }
+    }),
+  );
+  for (const subscriber of subscribers) subscriber.notify();
+  return failed;
+}
+
+/** What the last read of these hosts found. */
+export function currentLive(hostIds: readonly string[]): AgentLiveMap {
+  return new Map(hostIds.flatMap((hostId) => [...(byHost.get(hostId) ?? [])]));
 }
 
 /**
