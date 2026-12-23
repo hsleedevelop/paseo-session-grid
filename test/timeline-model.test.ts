@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  countBy,
+  dayKey,
+  filterRows,
+  inState,
+  monthWeeks,
+  shiftDay,
+  shiftMonth,
+  timelineItems,
+  toSessionRow,
+  withLiveStates,
+  type ListedSession,
+  type TimelineFilters,
+} from "../client/timeline-model.ts";
+
+process.env.TZ = "Asia/Seoul";
+
+const NONE: TimelineFilters = { host: null, project: null, provider: null, state: null, session: null, showBackground: false, period: null, day: null };
+const TODAY = "2026-12-24";
+
+function row(id: string, at: string | null, extra: Partial<ListedSession> = {}, project = "app") {
+  const agent: ListedSession = {
+    id, title: id, provider: "claude", model: null, cwd: "/w/app", status: "closed", labels: {},
+    createdAt: "2026-12-01T00:00:00.000Z", lastUserMessageAt: at, pendingPermissions: [], ...extra,
+  };
+  return toSessionRow("h", agent, { projectName: project });
+}
+const ids = (rows: { agentId: string }[]) => rows.map((r) => r.agentId);
+
+test("a session is dated by its last prompt, not by when it was archived", () => {
+  const archived = row("a", "2026-12-10T03:00:00.000Z", { archivedAt: "2026-12-23T03:00:00.000Z" });
+  assert.equal(dayKey(archived.at), "2026-12-10");
+  assert.equal(row("b", null).at, "2026-12-01T00:00:00.000Z");
+});
+
+test("days follow the device's time zone", () => {
+  assert.equal(dayKey("2026-12-23T14:59:59.000Z"), "2026-12-23");
+  assert.equal(dayKey("2026-12-23T15:00:00.000Z"), "2026-12-24");
+});
+
+test("an archived session keeps no attention state", () => {
+  const flags = { requiresAttention: true, attentionReason: "permission", pendingPermissions: [{}] };
+  assert.equal(row("a", null, { ...flags, archivedAt: "2026-12-02T00:00:00.000Z" }).state, "archived");
+  assert.equal(row("b", null, flags).state, "waiting");
+  assert.equal(row("c", null, { requiresAttention: true, attentionReason: "finished" }).state, "finished");
+  assert.equal(row("d", null, { status: "error" }).state, "error");
+  assert.equal(row("e", null).state, "open");
+  assert.ok(inState(row("e", null), "open") && !inState(row("e", null), "attention"));
+});
+
+test("live states replace the listed ones, except for archived sessions", () => {
+  const rows = [
+    row("unread", null, { requiresAttention: true }),
+    row("card", null),
+    row("gone", null, { archivedAt: "2026-12-02T00:00:00.000Z" }),
+    row("unknown", null, { status: "error" }),
+  ];
+  const live = new Map([["h/unread", "closed"], ["h/card", "waiting"], ["h/gone", "waiting"]]);
+  assert.deepEqual(withLiveStates(rows, live).map((r) => r.state), ["open", "waiting", "archived", "error"]);
+});
+
+test("rows are newest first under one header per day", () => {
+  const items = timelineItems([
+    row("old", "2026-12-22T01:00:00.000Z"),
+    row("late", "2026-12-23T16:00:00.000Z"),
+    row("early", "2026-12-23T15:00:00.000Z"),
+  ]);
+  assert.deepEqual(
+    items.map((item) => (item.type === "day" ? `${item.day} ${item.count}` : `${item.row.agentId}${item.last ? "." : ""}`)),
+    ["2026-12-24 2", "late", "early.", "2026-12-22 1", "old."],
+  );
+});
+
+test("periods include today and a picked day replaces them", () => {
+  const rows = [row("today", "2026-12-23T16:00:00.000Z"), row("six", "2026-12-18T03:00:00.000Z"), row("seven", "2026-12-17T03:00:00.000Z")];
+  assert.deepEqual(ids(filterRows(rows, { ...NONE, period: "today" }, TODAY)), ["today"]);
+  assert.deepEqual(ids(filterRows(rows, { ...NONE, period: "7d" }, TODAY)), ["today", "six"]);
+  assert.deepEqual(ids(filterRows(rows, { ...NONE, period: "today", day: "2026-12-17" }, TODAY)), ["seven"]);
+});
+
+test("a calendar number equals the rows its day shows under the other filters", () => {
+  const rows = [
+    row("a", "2026-12-20T03:00:00.000Z"),
+    row("b", "2026-12-20T04:00:00.000Z", {}, "other"),
+    row("bg", "2026-12-20T05:00:00.000Z", { background: true }),
+    row("sub", "2026-12-20T06:00:00.000Z", { labels: { "paseo.parent-agent-id": "a" } }),
+    row("c", "2026-12-21T03:00:00.000Z"),
+  ];
+  for (const filters of [NONE, { ...NONE, project: "app" }, { ...NONE, session: "main" as const }, { ...NONE, showBackground: true, period: "today" as const }]) {
+    const counts = countBy(filterRows(rows, filters, TODAY, "date"), (r) => dayKey(r.at));
+    for (const day of ["2026-12-20", "2026-12-21"]) assert.equal(counts.get(day), filterRows(rows, { ...filters, day }, TODAY).length);
+  }
+});
+
+test("month weeks start on Sunday and hold every day once", () => {
+  const weeks = monthWeeks("2026-12");
+  assert.ok(weeks.every((week) => week.length === 7));
+  assert.equal(weeks[0]!.indexOf("2026-12-01"), 2);
+  assert.equal(weeks.flat().filter(Boolean).length, 31);
+  assert.equal(monthWeeks("2028-02").flat().filter(Boolean).length, 29);
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.equal(shiftDay("2026-03-01", -1), "2026-02-28");
+});

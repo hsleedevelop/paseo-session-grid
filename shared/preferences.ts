@@ -23,3 +23,19 @@ export const GRID_PREFERENCES = defineSettings({
     lobbyLayout: z.enum(["rooms", "floors"]).catch("rooms"),
   }),
 });
+
+/** The timeline's last filters, kept on each device. The picked day and the search are not kept. */
+export const TIMELINE_PREFERENCES = defineSettings({
+  id: "timeline-preferences",
+  scope: "device",
+  version: 1,
+  schema: z.object({
+    host: z.string().nullable().catch(null),
+    project: z.string().nullable().catch(null),
+    provider: z.string().nullable().catch(null),
+    state: choice(["attention", "open", "archived"]),
+    session: choice(["main", "sub"]),
+    showBackground: z.boolean().catch(false),
+    period: choice(["today", "7d", "30d"]),
+  }),
+});

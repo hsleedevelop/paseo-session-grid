@@ -4,6 +4,7 @@ import { GridScreen } from "./client/grid-screen";
 import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
 import { StatsScreen } from "./client/stats-screen";
+import { TimelineScreen } from "./client/timeline-screen";
 import { NEXT_WAITING_SCREEN, nextWaitingScreen } from "./client/waiting-queue";
 import { setWorkspaceLayoutSource } from "./client/use-terminal-attention";
 
@@ -13,6 +14,7 @@ export default function contribute(client: PluginClientContext) {
     client.addScreen({ id: "grid", title: "Session grid", Component: GridScreen }),
     client.addSettingsScreen({ id: "settings", title: "Session grid", icon: "LayoutGrid", Component: GridSettingsScreen }),
     client.addScreen({ id: "stats", title: "Session stats", Component: StatsScreen }),
+    client.addScreen({ id: "timeline", title: "Session timeline", Component: TimelineScreen }),
     client.addScreen({ id: NEXT_WAITING_SCREEN, title: "Next waiting session", Component: NextWaitingScreen }),
     client.addAction({
       id: "next-waiting",
@@ -37,6 +39,14 @@ export default function contribute(client: PluginClientContext) {
       icon: "BarChart3",
       context: "global",
       onSelect: ({ openScreen }) => openScreen({ screenId: "stats" }),
+    }),
+    client.addCommandCenterItem({
+      id: "open-timeline",
+      title: "Open session timeline",
+      icon: "CalendarClock",
+      context: "global",
+      keywords: ["history", "all sessions", "archived", "calendar"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: "timeline" }),
     }),
   ];
   return () => {

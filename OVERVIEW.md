@@ -20,6 +20,14 @@ The bar at the top picks one host or all of them, chats or terminals, main sessi
 
 The Session grid row in the sidebar shows how many sessions are waiting, running and finished, and pressing a count opens the grid filtered to that status.
 
+## Session timeline
+
+The grid's **Timeline** chip or **Open session timeline** in the Command Center lists every stored session on every connected host, archived ones included, newest first with a header for each day. A session appears once, at the time of its last prompt, or its creation when it was never prompted; a session that began on an earlier day shows its start date. A filled dot is a session that is not archived, and a hollow one is archived.
+
+The calendar shows how many sessions fall on each day, and choosing a day shows only that day. You can also filter by today, 7 days or 30 days, host, project, provider, main sessions or subagents, and by archived, not archived or **Needs attention** (waiting for you, failed, or finished and not opened yet). Background sessions are hidden until you turn them on. Search matches titles, projects, workspaces, branches, models, labels and hosts, not the conversation. Every count reflects the other filters. Filters are kept on each device; the chosen day and the search are not.
+
+Choosing a session opens it. When its workspace is archived too, Paseo asks to unarchive the workspace first. Statuses are live, as in the grid. The list is read again when a session starts, stops, needs attention, appears or is archived, when you return to the app and when you press **Refresh**.
+
 ## Lobby floors
 
 Open **Show Lobby → Rooms** for one quarter-view pixel office per project, using the same Agent Lab art and palette as Floors. Workspaces and branches sharing the same SDK project ref share a room; projects with the same name or on different hosts stay separate. Each agent keeps its desk when its status or the current search/filter changes. Sessions without workspace metadata remain in a temporary workspace room until metadata arrives. Choose a desk to open its session. Six desks fit in each room; **More sessions** keeps additional sessions accessible. Two rooms fit on each row. In Rooms and Floors, characters type, shift or nod in place, following the system’s reduced motion setting.
@@ -50,6 +58,6 @@ Idle chat cards have Archive and Delete, and terminal cards have Close. Each ask
 
 ## Data and limits
 
-The grid reads session lists, timelines, terminal screens and pending approvals from each connected host through the Paseo app's own connections, and sends nothing outside Paseo. While the grid is open it subscribes to visible chats with live runtimes, fetches closed chat previews from the saved timeline and reads visible terminals once a second. Pending approvals are checked every two seconds while the grid or the sidebar row is shown. Terminal output is polled, not streamed. Subagents that started before the app connected appear when they next produce output.
+The grid reads session lists, timelines, terminal screens and pending approvals from each connected host through the Paseo app's own connections, and sends nothing outside Paseo. While the grid is open it subscribes to visible chats with live runtimes, fetches closed chat previews from the saved timeline and reads visible terminals once a second. Pending approvals are checked every two seconds while the grid or the sidebar row is shown. The timeline reads the full session list of each connected host, without conversations. Terminal output is polled, not streamed. Subagents that started before the app connected appear when they next produce output.
 
 Requires Paseo 0.22.2 or later on the app and on each host.

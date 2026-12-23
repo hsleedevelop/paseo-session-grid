@@ -232,6 +232,13 @@ export function GridScreen(props: PluginScreenProps) {
           ) : null}
           <Chip
             theme={theme}
+            label="Timeline"
+            leading={<Icon name="CalendarClock" size={13} color={colors.accent} />}
+            selected={false}
+            onPress={() => openScreen({ screenId: "timeline" })}
+          />
+          <Chip
+            theme={theme}
             label="Stats"
             leading={<Icon name="BarChart3" size={13} color={colors.accent} />}
             selected={false}
