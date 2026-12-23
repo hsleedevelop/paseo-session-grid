@@ -56,6 +56,7 @@ test("a person's denial blocks a rule, an automatic answer counts for nothing", 
   assert.deepEqual(suggest([...allowed, { command: "git add d > log", behavior: "deny" }]), []);
   assert.equal(suggest([...allowed, { command: "git add d", behavior: "deny", wait: 0 }]).length, 1);
   assert.equal(suggest([...allowed, { command: "git commit", behavior: "deny" }]).length, 1);
+  assert.deepEqual(suggest(allowed.map((item) => ({ ...item, wait: 0 }))), []);
 });
 
 test("other tools: only named MCP tools, and only requests of kind tool", () => {

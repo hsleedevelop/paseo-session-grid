@@ -760,22 +760,22 @@ function AllowRules({ theme, hostLabel, refreshes }: { theme: PluginTheme; hostL
     <Section
       theme={theme}
       title="Allow rule suggestions"
-      note={`To stop being asked, paste a rule into permissions.allow in Claude Code's settings.json; nothing is changed for you. Covers all approvals recorded on ${hostLabel}, not only the selected range.`}
+      note={`매번 허용한 명령입니다. 규칙을 복사해 Claude Code settings.json의 permissions.allow에 넣으면 더 묻지 않습니다. 설정은 자동으로 바뀌지 않습니다. 선택한 기간이 아니라 ${hostLabel}에 기록된 승인 전체를 봅니다.`}
     >
-      {error ? <Text style={{ color: colors.statusDanger, fontSize: 12 }}>Could not load suggestions: {error}</Text> : null}
+      {error ? <Text style={{ color: colors.statusDanger, fontSize: 12 }}>추천을 불러오지 못했습니다: {error}</Text> : null}
       {rules?.map(({ rule, allowed, waitMs }) => (
         <View key={rule} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Text selectable style={{ color: colors.foreground, fontSize: 12, flex: 1 }}>
             {rule}
           </Text>
           <Text style={muted}>
-            allowed {allowed} times, waited {waited(waitMs)}
+            {allowed}회 허용, {waited(waitMs)} 대기
           </Text>
           <Chip theme={theme} label="Copy" leading={<Icon name="Copy" size={13} color={colors.accent} />} selected={false} onPress={() => void copy(rule)} />
         </View>
       ))}
-      {rules && !rules.length ? <Text style={muted}>Nothing to suggest yet. A rule appears after you allow the same command 3 times without denying it.</Text> : null}
-      {!rules && !error ? <Text style={muted}>Reading approved commands…</Text> : null}
+      {rules && !rules.length ? <Text style={muted}>아직 추천할 규칙이 없습니다. 같은 명령을 거절 없이 3번 이상 직접 허용하면 나타납니다.</Text> : null}
+      {!rules && !error ? <Text style={muted}>허용한 명령을 읽는 중입니다…</Text> : null}
     </Section>
   );
 }

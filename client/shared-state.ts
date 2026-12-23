@@ -13,6 +13,15 @@ interface SharedState {
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
-const store = globalThis as { [KEY]?: SharedState };
+const store = globalThis as { [KEY]?: Partial<SharedState> };
 
-export const shared: SharedState = (store[KEY] ??= { cursor: null, replyChecks: new Map(), requestsSeen: new Map() });
+/** Hosts can run different versions of the plugin, so fill in what an older copy did not create. */
+function share(): SharedState {
+  const state = (store[KEY] ??= {});
+  state.cursor ??= null;
+  state.replyChecks ??= new Map();
+  state.requestsSeen ??= new Map();
+  return state as SharedState;
+}
+
+export const shared = share();
