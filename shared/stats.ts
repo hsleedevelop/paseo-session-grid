@@ -105,6 +105,13 @@ export const statsRpc = defineRpc({
   output: statsSchema,
 });
 
+/** Claude Code permission rules for what was always allowed on the plugin's own host, over all recorded approvals. */
+export const allowRulesRpc = defineRpc({
+  name: "stats.allow-rules",
+  input: z.object({}),
+  output: z.object({ rules: z.array(z.object({ rule: z.string(), allowed: count, waitMs: count })) }),
+});
+
 /** The stats screen's last range and whether Paseo's own bookkeeping tools count, kept on each device. */
 export const STATS_PREFERENCES = defineSettings({
   id: "stats-preferences",

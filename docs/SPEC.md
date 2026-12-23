@@ -239,6 +239,14 @@ app 스토어 기반이라 별도 RPC·폴링이 필요 없다. 반환값은 `Ag
 
 사이드바 "Session grid" 행 오른쪽에 better-paseo Tasks 행처럼 상태별 개수: Waiting(주황 빈 링), Running(파랑 채운 링), Finished(초록 점). 0이면 숨긴다. 개수를 누르면 `openScreen({ screenId: "grid", params: { status, at } })`로(`at`은 누를 때마다 바뀌어 같은 개수를 다시 눌러도 필터가 재적용됨) 그 상태만 필터된 그리드가 열린다. Running·Finished는 store 데이터라 즉시 반영된다. Waiting은 그리드와 **공유하는 단일 조회기**가 **2초 간격**으로 호스트마다 목록을 1회 읽어 반영한다(그리드·사이드바가 같이 떠 있어도 호스트당 2초에 1회, 앱이 백그라운드거나 구독자가 없으면 정지). 2026-12-05 better-paseo 대비 느리다는 피드백으로 10초에서 변경.
 
+### 6.2c 허용 규칙 제안 (2026-12-24 추가)
+
+Session stats의 **Allow rule suggestions**는 3회 이상 허용하고 사람이 거절한 적 없는 명령을 Claude Code 권한 규칙(`Bash(npm run *)`, `mcp__server__tool`)으로 보여준다. 복사만 제공하고 `settings.json`은 쓰지 않는다. 별도 RPC `stats.allow-rules`이며 선택한 기간과 무관하게 기록 전체를 본다.
+
+- **명령은 저장하지 않는다.** 승인 기록에는 `toolUseId`만 더하고, 요청 시 저장된 타임라인에서 `callId`로 찾아 메모리에만 둔다. ID가 없는 옛 기록은 **답한 시각** 이후 30초 안에 처음 갱신된 Bash 호출과 짝짓는다. 저장된 `tool_call`의 시각은 요청이 아니라 마지막 갱신(완료) 시각이기 때문이다.
+- **복합 명령은 전부 아니면 전무.** Claude Code는 하위 명령이 모두 허용돼야 묻지 않으므로, 한 부분이라도 해석이 불확실하거나 금지 목록에 있으면 그 명령에서는 아무 규칙도 만들지 않는다. `cd`와 Claude Code가 원래 묻지 않는 읽기 명령(`ls`, `cat` 등)은 건너뛴다.
+- 요청 후 1초 안의 응답은 사람이 아니라 자동으로 처리된 것으로 보고 세지 않는다. 금지 목록은 `server/allow-rules.ts` 한 곳에 있고, 테스트는 `npm test`로 돌린다.
+
 ### 6.3 Agent 라이브 업데이트
 
 - 타일이 **화면에 보일 때만** `getPaseoClient(hostId).agents.ref(id).timeline.subscribe(...)`.
@@ -350,7 +358,7 @@ paseo-grid-view/
 
 ## 11. 검증 계획
 
-- `npm run typecheck`, `paseo plugin reload grid-view`, `paseo plugin ls`에서 `running`.
+- `npm run typecheck`, `npm test`, `paseo plugin reload grid-view`, `paseo plugin ls`에서 `running`.
 - 로컬 + 원격 호스트 2개 환경에서: 탭 토글, 세션 수 뱃지, 타일 클릭 이동.
 - agent 1개에 프롬프트를 보내 타일에서 스트리밍 확인. 터미널에서 `claude` 실행 후 타일 반영 확인.
 - 넓은 창 / compact 창, 라이트 / 다크 테마.

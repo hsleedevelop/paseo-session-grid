@@ -1,9 +1,9 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
-import { STATS_PREFERENCES, STATS_RANGES, statsRpc, type StatsSummary } from "../shared/stats";
+import { allowRulesRpc, STATS_PREFERENCES, STATS_RANGES, statsRpc, type StatsSummary } from "../shared/stats";
 import { Chip } from "./chip";
 import { projectColor, providerColor, withAlpha } from "./palette";
 
@@ -96,6 +96,7 @@ export function StatsScreen(props: PluginScreenProps) {
   const [metricHelp, setMetricHelp] = useState<string | null>(null);
   const [measure, setMeasure] = useState<Measure>("prompts");
   const [guideOpen, setGuideOpen] = useState(false);
+  const [refreshes, setRefreshes] = useState(0);
 
   const load = useCallback(() => {
     fetchStats({ days: prefs.days, utcOffsetMinutes: -new Date().getTimezoneOffset() })
@@ -143,7 +144,16 @@ export function StatsScreen(props: PluginScreenProps) {
       ))}
       <Text style={[text(12, true), { marginLeft: 4 }]}>{host.label}</Text>
       <View style={{ marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Chip theme={theme} label="Refresh" leading={<Icon name="RefreshCw" size={13} color={colors.accent} />} selected={false} onPress={load} />
+        <Chip
+          theme={theme}
+          label="Refresh"
+          leading={<Icon name="RefreshCw" size={13} color={colors.accent} />}
+          selected={false}
+          onPress={() => {
+            load();
+            setRefreshes((n) => n + 1);
+          }}
+        />
         <Chip
           theme={theme}
           label={guideOpen ? "Hide guide" : "How to read"}
@@ -551,6 +561,8 @@ export function StatsScreen(props: PluginScreenProps) {
         </Section>
       </View>
 
+      <AllowRules theme={theme} hostLabel={host.label} refreshes={refreshes} />
+
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
         <Section theme={theme} title="Tool failure rate" grow>
           <Bars
@@ -716,6 +728,55 @@ function Section(props: { theme: PluginTheme; title: string; note?: string; grow
       {props.note ? <Text style={{ color: colors.foregroundMuted, fontSize: 11, lineHeight: 16 }}>{props.note}</Text> : null}
       {props.children}
     </View>
+  );
+}
+
+/** Rules to copy into Claude Code's settings. Loaded apart from the stats, since it reads saved chats. */
+function AllowRules({ theme, hostLabel, refreshes }: { theme: PluginTheme; hostLabel: string; refreshes: number }) {
+  const { colors } = theme;
+  const toast = useToast();
+  const fetchRules = useRpc(allowRulesRpc);
+  const [rules, setRules] = useState<{ rule: string; allowed: number; waitMs: number }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    fetchRules({})
+      .then((result) => {
+        setRules(result.rules);
+        setError(null);
+      })
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)));
+  }, [fetchRules, refreshes]);
+  const copy = async (rule: string) => {
+    try {
+      await copyText(rule);
+      toast.show("Rule copied", { variant: "success" });
+    } catch {
+      toast.error("Could not copy. Select the rule and copy it.");
+    }
+  };
+  const waited = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : ms < 3_600_000 ? `${Math.round(ms / 60_000)}m` : `${(ms / 3_600_000).toFixed(1)}h`);
+  const muted = { color: colors.foregroundMuted, fontSize: 12 };
+  return (
+    <Section
+      theme={theme}
+      title="Allow rule suggestions"
+      note={`To stop being asked, paste a rule into permissions.allow in Claude Code's settings.json; nothing is changed for you. Covers all approvals recorded on ${hostLabel}, not only the selected range.`}
+    >
+      {error ? <Text style={{ color: colors.statusDanger, fontSize: 12 }}>Could not load suggestions: {error}</Text> : null}
+      {rules?.map(({ rule, allowed, waitMs }) => (
+        <View key={rule} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text selectable style={{ color: colors.foreground, fontSize: 12, flex: 1 }}>
+            {rule}
+          </Text>
+          <Text style={muted}>
+            allowed {allowed} times, waited {waited(waitMs)}
+          </Text>
+          <Chip theme={theme} label="Copy" leading={<Icon name="Copy" size={13} color={colors.accent} />} selected={false} onPress={() => void copy(rule)} />
+        </View>
+      ))}
+      {rules && !rules.length ? <Text style={muted}>Nothing to suggest yet. A rule appears after you allow the same command 3 times without denying it.</Text> : null}
+      {!rules && !error ? <Text style={muted}>Reading approved commands…</Text> : null}
+    </Section>
   );
 }
 
