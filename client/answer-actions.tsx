@@ -1,11 +1,11 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { getPaseoClient, type AgentRef } from "@getpaseo/plugin/client";
 import { Icon, Modal, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { PixelRatio, Pressable, Text, View } from "react-native";
 import { withAlpha } from "./palette";
 import { buildAnswers, EMPTY_ANSWER, isAnswered, parseQuestions, type Answer, type Question } from "./question-form";
-import { refreshHosts, type PendingPermission, type PermissionRequest } from "./use-host-agents";
+import { liveKey, refreshHosts, type AgentLiveMap, type PendingPermission, type PermissionRequest } from "./use-host-agents";
 
 type Response = Parameters<ReturnType<ReturnType<typeof getPaseoClient>["agents"]["ref"]>["respondToPermission"]>[0]["response"];
 interface Choice {
@@ -16,8 +16,6 @@ interface Choice {
 
 const CONFIRM_MS = 15_000;
 const CONFIRM_POLL_MS = 400;
-/** A command this short is shown whole on the card, so it can be allowed there without opening it. */
-const INLINE_COMMAND_CHARS = 90;
 
 /** Sends an answer and waits until the request is gone: the daemon does not report a refused one. */
 async function answer(agent: AgentRef, requestId: string, response: Response): Promise<void> {
@@ -26,7 +24,8 @@ async function answer(agent: AgentRef, requestId: string, response: Response): P
   const deadline = Date.now() + CONFIRM_MS;
   while (Date.now() < deadline) {
     const current = await ref.refresh();
-    if (!current?.agent.pendingPermissions.some((request) => request.id === requestId)) return;
+    if (!current) throw new Error("The session is gone, so the answer may not have reached it.");
+    if (!current.agent.pendingPermissions.some((request) => request.id === requestId)) return;
     await new Promise((resolve) => setTimeout(resolve, CONFIRM_POLL_MS));
   }
   throw new Error("The session did not take the answer. Open it to answer there.");
@@ -46,14 +45,36 @@ function toolChoices(request: PermissionRequest): Choice[] {
   );
 }
 
-const rawCommand = (request: PermissionRequest): string | null => {
-  const command = (request.detail as { command?: unknown } | undefined)?.command ?? request.input?.command;
-  return typeof command === "string" ? command : null;
-};
+/** What the request asks for: a shell command by itself, and every other field besides it. */
+function requestParts(request: PermissionRequest): { command: string | null; rest: Record<string, unknown> } {
+  const detail = request.detail as { type?: string; command?: unknown; cwd?: unknown } | undefined;
+  const { command: inputCommand, ...rest } = request.input ?? {};
+  const command = (detail?.type === "shell" ? detail.command : undefined) ?? inputCommand;
+  if (detail?.cwd !== undefined && rest.cwd === undefined) rest.cwd = detail.cwd;
+  if (typeof command === "string") return { command, rest };
+  return { command: null, rest: request.input ? { ...request.input } : ((request.detail ?? {}) as Record<string, unknown>) };
+}
 
-/** Everything the tool was asked to do; nothing is shortened, because this is what gets allowed. */
-const fullRequest = (request: PermissionRequest): string =>
-  rawCommand(request) ?? JSON.stringify(request.input ?? request.detail ?? {}, null, 2);
+/** Bash fields that do not change what runs; any other field needs Review. */
+const HARMLESS_FIELDS = new Set(["description", "timeout"]);
+
+/** The card shows this request whole: a short plain shell command, and nothing else to know. */
+function fitsCard({ request, target }: PendingPermission): boolean {
+  const { command, rest } = requestParts(request);
+  return (
+    request.kind === "tool" &&
+    request.detail?.type === "shell" &&
+    command !== null &&
+    // The card collapses whitespace, so compare with what it really shows.
+    command === target &&
+    // Wide characters and enlarged text would be cut off after three lines.
+    /^[\x20-\x7e]{1,60}$/.test(command) &&
+    PixelRatio.getFontScale() <= 1 &&
+    !request.description &&
+    !request.actions?.length &&
+    Object.keys(rest).every((field) => HARMLESS_FIELDS.has(field))
+  );
+}
 
 function CardButton({ theme, icon, label, color, disabled, onPress }: {
   theme: PluginTheme; icon: string; label: string; color?: string; disabled: boolean; onPress: () => void;
@@ -161,106 +182,149 @@ function QuestionField({ theme, question, answer: value, onChange }: {
   );
 }
 
-/**
- * Answers a waiting card's first request: a tool approval or a choice question. Plans and mode
- * changes are answered in the session, since allowing them also changes how the agent runs.
- * Give it the request's ID as `key`, so answers never carry over to the next request.
- */
-export function AnswerActions({ agent, pending, theme, inline }: {
+/** A request opened from its card. */
+export interface OpenRequest {
   agent: AgentRef;
   pending: PendingPermission;
-  theme: PluginTheme;
-  /** The card shows the request, so a short command can be allowed without opening it. */
-  inline: boolean;
-}) {
-  const { colors } = theme;
-  const { request } = pending;
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const questions = useMemo(() => (request.kind === "question" ? parseQuestions(request.input) : null), [request.id]);
-  const [answers, setAnswers] = useState<readonly Answer[]>(() => questions?.map(() => EMPTY_ANSWER) ?? []);
-  if (request.kind !== "tool" && !questions) return null;
+}
 
+const questionsOf = (request: PermissionRequest) => (request.kind === "question" ? parseQuestions(request.input) : null);
+
+/** Sends one answer at a time. Stays busy after a success, because the request is gone then. */
+function useSend({ agent, pending }: OpenRequest, onDone?: () => void) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   const send = async (response: Response) => {
     if (busy) return;
     setBusy(true);
     try {
-      await answer(agent, request.id, response);
-      setOpen(false);
-      // Stays busy: the card drops this request with the next read.
+      await answer(agent, pending.request.id, response);
+      onDone?.();
       await refreshHosts([agent.hostId]);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
       setBusy(false);
     }
   };
+  return { busy, send };
+}
 
-  const choices = questions ? [] : toolChoices(request);
-  const command = rawCommand(request);
-  const short =
-    inline && !questions && !request.actions?.length && !request.description && command !== null && !command.includes("\n") && command.length <= INLINE_COMMAND_CHARS;
+/** A double click must not also answer the request that takes this one's place. */
+const ARM_MS = 700;
+
+/**
+ * Buttons for a waiting card's first request: a tool approval or a choice question. Plans and mode
+ * changes are answered in the session, since allowing them also changes how the agent runs.
+ * Give it the request's ID as `key`, so nothing carries over to the next request.
+ */
+export function AnswerActions({ agent, pending, theme, inline, onReview }: OpenRequest & {
+  theme: PluginTheme;
+  /** The card shows the request, so a short command can be allowed without opening it. */
+  inline: boolean;
+  onReview: (request: OpenRequest) => void;
+}) {
+  const { colors } = theme;
+  const { request } = pending;
+  const { busy, send } = useSend({ agent, pending });
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setArmed(true), ARM_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const question = request.kind === "question";
+  if (question ? !questionsOf(request) : request.kind !== "tool") return null;
+
+  if (!inline || !fitsCard(pending)) {
+    return (
+      <CardButton theme={theme} icon="MessageCircleReply" label={question ? "Answer" : "Review"} color={colors.statusWarning} disabled={false} onPress={() => onReview({ agent, pending })} />
+    );
+  }
+  return toolChoices(request).map((choice) => (
+    <CardButton
+      key={choice.label}
+      theme={theme}
+      icon={choice.allow ? "Check" : "X"}
+      label={choice.label}
+      color={choice.allow ? colors.statusSuccess : colors.statusDanger}
+      disabled={busy || !armed}
+      onPress={() => void send(choice.response)}
+    />
+  ));
+}
+
+function CodeBlock({ theme, text }: { theme: PluginTheme; text: string }) {
+  const { colors } = theme;
+  return (
+    <Text selectable style={{ color: colors.foreground, backgroundColor: colors.surface1, borderRadius: 8, padding: 10, fontSize: 12, lineHeight: 18, fontFamily: "monospace" }}>
+      {text}
+    </Text>
+  );
+}
+
+/** The whole request and its answer. Lives outside the card list, so a draft survives reordering. */
+export function AnswerDialog({ agent, pending, live, theme, onClose }: OpenRequest & {
+  live: AgentLiveMap;
+  theme: PluginTheme;
+  onClose: () => void;
+}) {
+  const { colors } = theme;
+  const { request } = pending;
+  const { busy, send } = useSend({ agent, pending }, onClose);
+  const questions = useMemo(() => questionsOf(request), [request]);
+  const [answers, setAnswers] = useState<readonly Answer[]>(() => questions?.map(() => EMPTY_ANSWER) ?? []);
+  // Unknown while the host cannot be read, so only a request that is known to be gone counts.
+  const current = live.get(liveKey(agent.hostId, agent.id));
+  const gone = !busy && current !== undefined && !current.pending.some((item) => item.id === request.id);
+  const { command, rest } = requestParts(request);
+  const muted = { color: colors.foregroundMuted, fontSize: 13, lineHeight: 19 };
 
   return (
-    <>
-      {short ? (
-        choices.map((choice) => (
-          <CardButton
-            key={choice.label}
-            theme={theme}
-            icon={choice.allow ? "Check" : "X"}
-            label={choice.label}
-            color={choice.allow ? colors.statusSuccess : colors.statusDanger}
-            disabled={busy}
-            onPress={() => void send(choice.response)}
-          />
-        ))
-      ) : (
-        <CardButton theme={theme} icon="MessageCircleReply" label={questions ? "Answer" : "Review"} color={colors.statusWarning} disabled={busy} onPress={() => setOpen(true)} />
-      )}
-      <Modal
-        title={questions ? "Answer the question" : `Allow ${pending.name}?`}
-        open={open}
-        onOpenChange={(next) => {
-          if (!next && !busy) setOpen(false);
-        }}
-      >
-        <Modal.Content>
+    <Modal
+      title={questions ? "Answer the question" : `Allow ${pending.name}?`}
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+    >
+      <Modal.Content>
+        {questions ? (
+          questions.map((question, index) => (
+            <QuestionField
+              key={index}
+              theme={theme}
+              question={question}
+              answer={answers[index] ?? EMPTY_ANSWER}
+              onChange={(change) => setAnswers((all) => all.map((item, at) => (at === index ? change(item) : item)))}
+            />
+          ))
+        ) : (
+          <>
+            {request.description ? <Text style={muted}>{request.description}</Text> : null}
+            {command !== null ? <CodeBlock theme={theme} text={command} /> : null}
+            {Object.keys(rest).length > 0 ? (
+              <CodeBlock theme={theme} text={JSON.stringify(rest, null, 2)} />
+            ) : command === null && !request.description ? (
+              <Text style={muted}>The agent gave no details. Open the session to see what it is doing.</Text>
+            ) : null}
+          </>
+        )}
+        {gone ? <Text style={{ ...muted, color: colors.statusWarning }}>This request is no longer waiting. It was answered elsewhere or canceled.</Text> : null}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
           {questions ? (
-            questions.map((question, index) => (
-              <QuestionField
-                key={index}
-                theme={theme}
-                question={question}
-                answer={answers[index] ?? EMPTY_ANSWER}
-                onChange={(change) => setAnswers((current) => current.map((item, at) => (at === index ? change(item) : item)))}
-              />
-            ))
+            <ModalButton
+              theme={theme}
+              label={busy ? "Sending…" : "Send answer"}
+              primary
+              disabled={busy || gone || !questions.every((question, index) => isAnswered(question, answers[index] ?? EMPTY_ANSWER))}
+              onPress={() => void send({ behavior: "allow", updatedInput: { ...request.input, answers: buildAnswers(questions, answers) } })}
+            />
           ) : (
-            <>
-              {request.description ? <Text style={{ color: colors.foregroundMuted, fontSize: 13, lineHeight: 19 }}>{request.description}</Text> : null}
-              <Text selectable style={{ color: colors.foreground, backgroundColor: colors.surface1, borderRadius: 8, padding: 10, fontSize: 12, lineHeight: 18, fontFamily: "monospace" }}>
-                {fullRequest(request)}
-              </Text>
-            </>
+            toolChoices(request).map((choice) => (
+              <ModalButton key={choice.label} theme={theme} label={choice.label} primary={choice.allow} disabled={busy || gone} onPress={() => void send(choice.response)} />
+            ))
           )}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
-            {questions ? (
-              <ModalButton
-                theme={theme}
-                label={busy ? "Sending…" : "Send answer"}
-                primary
-                disabled={busy || !questions.every((question, index) => isAnswered(question, answers[index] ?? EMPTY_ANSWER))}
-                onPress={() => void send({ behavior: "allow", updatedInput: { ...request.input, answers: buildAnswers(questions, answers) } })}
-              />
-            ) : (
-              choices.map((choice) => (
-                <ModalButton key={choice.label} theme={theme} label={choice.label} primary={choice.allow} disabled={busy} onPress={() => void send(choice.response)} />
-              ))
-            )}
-          </View>
-        </Modal.Content>
-      </Modal>
-    </>
+        </View>
+      </Modal.Content>
+    </Modal>
   );
 }

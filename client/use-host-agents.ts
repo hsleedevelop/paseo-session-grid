@@ -21,8 +21,8 @@ export interface AgentLive {
   awaitingReplySince: string | null;
   /** Hidden from Paseo's lists and from the grid's cards, but its approvals still block work. */
   background: boolean;
-  /** When the agent last produced output, in this device's time. */
-  lastOutputAt: number;
+  /** How long the agent had produced no output when it was last read. */
+  silentMs: number;
   /** Provider subagents running inside this agent, from push events. */
   subagents: readonly ProviderSubagent[];
 }
@@ -83,12 +83,23 @@ let inFlight = false;
  */
 const outputSeen = new Map<string, { updatedAt: string; at: number }>();
 
-function lastOutputAt(key: string, updatedAt: string): number {
-  const seen = outputSeen.get(key);
-  if (seen?.updatedAt === updatedAt) return seen.at;
-  const at = seen ? Date.now() : Math.min(Date.now(), Date.parse(updatedAt));
-  outputSeen.set(key, { updatedAt, at });
-  return at;
+function silentFor(key: string, updatedAt: string): number {
+  const now = Date.now();
+  let seen = outputSeen.get(key);
+  if (seen?.updatedAt !== updatedAt) {
+    seen = { updatedAt, at: seen ? now : Math.min(now, Date.parse(updatedAt)) };
+    outputSeen.set(key, seen);
+  }
+  return now - seen.at;
+}
+
+/**
+ * Paseo does not say when a request was made, and an agent can go on producing output while one is
+ * pending. The first sighting is kept; its last output is the best guess for one already pending.
+ */
+function pendingSince(hostId: string, agent: ListedAgent): string | null {
+  const seen = shared.requestsSeen.get(hostId);
+  return agent.pendingPermissions.map((request) => seen?.get(`${agent.id}/${request.id}`) ?? agent.updatedAt).sort()[0] ?? null;
 }
 
 function toLive(hostId: string, agent: ListedAgent, awaitingReplySince: string | null): AgentLive {
@@ -100,16 +111,28 @@ function toLive(hostId: string, agent: ListedAgent, awaitingReplySince: string |
       request,
     })),
     turnStartedAt: agent.activeTurn?.startedAt ?? null,
-    // An agent stops producing output when it asks, so without a timestamp its last output is the time it asked.
-    attentionSince: awaitingReplySince ?? agent.attentionTimestamp ?? (agent.pendingPermissions.length > 0 ? agent.updatedAt : null),
+    attentionSince: awaitingReplySince ?? pendingSince(hostId, agent) ?? agent.attentionTimestamp ?? null,
     awaitingReplySince,
     background: agent.background ?? false,
-    lastOutputAt: lastOutputAt(liveKey(hostId, agent.id), agent.updatedAt),
+    silentMs: silentFor(liveKey(hostId, agent.id), agent.updatedAt),
     subagents: [],
   };
 }
 
-function updateHostAgents(hostId: string, entries: Awaited<ReturnType<typeof listOpenAgents>>): void {
+/** Resolves when the timelines it checks for an unanswered reply form have been read. */
+async function updateHostAgents(hostId: string, entries: Awaited<ReturnType<typeof listOpenAgents>>): Promise<void> {
+  const requestsSeen = shared.requestsSeen.get(hostId);
+  shared.requestsSeen.set(
+    hostId,
+    new Map(
+      entries.flatMap(({ agent }) =>
+        agent.pendingPermissions.map((request): [string, string] => {
+          const key = `${agent.id}/${request.id}`;
+          return [key, requestsSeen?.get(key) ?? agent.updatedAt];
+        }),
+      ),
+    ),
+  );
   const previous = replyChecks.get(hostId);
   const checks = new Map<string, ReplyCheck>();
   const live = new Map<string, AgentLive>();
@@ -145,7 +168,7 @@ function updateHostAgents(hostId: string, entries: Awaited<ReturnType<typeof lis
   candidates.sort((left, right) => right.agent.updatedAt.localeCompare(left.agent.updatedAt));
   scanningHosts.add(hostId);
   const agents = getPaseoClient(hostId).agents;
-  void Promise.all(candidates.slice(0, REPLY_CHECKS_PER_HOST).map(async ({ agent, check }) => {
+  await Promise.all(candidates.slice(0, REPLY_CHECKS_PER_HOST).map(async ({ agent, check }) => {
     try {
       const page = await agents.ref(agent.id).timeline.refetch({
         direction: "tail", limit: 24, wholeTurns: true, projection: "projected",
@@ -169,7 +192,7 @@ async function pollAll(): Promise<void> {
       [...hosts].map(async (hostId) => {
         try {
           const entries = await listOpenAgents(hostId);
-          updateHostAgents(hostId, entries);
+          void updateHostAgents(hostId, entries);
         } catch {
           // An unreachable host keeps no live data; its tiles fall back to the store snapshot.
           byHost.delete(hostId);
@@ -195,16 +218,34 @@ function subscribe(subscriber: Subscriber): () => void {
   };
 }
 
-/** Reads the hosts now instead of at the next poll. Resolves to the hosts that could not be read. */
+const REFRESH_TIMEOUT_MS = 5_000;
+
+/**
+ * Reads the hosts now instead of at the next poll, unanswered reply forms included. Resolves to the
+ * hosts that could not be read in time, so one slow host does not hold up the others.
+ */
 export async function refreshHosts(hostIds: readonly string[]): Promise<string[]> {
   const failed: string[] = [];
   await Promise.all(
     hostIds.map(async (hostId) => {
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("timeout")), REFRESH_TIMEOUT_MS);
+      });
+      const read = async () => {
+        await updateHostAgents(hostId, await listOpenAgents(hostId));
+        // The reply checks landed after the snapshot was built.
+        for (const [key, live] of byHost.get(hostId) ?? []) {
+          const since = replyChecks.get(hostId)?.get(key.slice(hostId.length + 1))?.since;
+          if (since) (live as { awaitingReplySince: string | null }).awaitingReplySince = since;
+        }
+      };
       try {
-        updateHostAgents(hostId, await listOpenAgents(hostId));
+        await Promise.race([read(), late]);
       } catch {
-        byHost.delete(hostId);
         failed.push(hostId);
+      } finally {
+        clearTimeout(timeout);
       }
     }),
   );

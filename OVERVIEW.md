@@ -10,7 +10,7 @@ A running session that has produced no output for 10 minutes is marked **No outp
 
 ## Answering from the grid
 
-A card that waits for a tool approval has **Deny** and **Allow** when the whole command fits on the card, and **Review** when it does not; Review shows the full request first. A card that waits for a choice question has **Answer**. This works for sessions on every connected host. Plans and mode changes are answered in the session, because allowing them also changes how the agent runs.
+A card that waits for a tool approval has **Deny** and **Allow** when it is a short command that the card shows whole, and **Review** when it does not; Review shows the full request first. A card that waits for a choice question has **Answer**. This works for sessions on every connected host. Plans and mode changes are answered in the session, because allowing them also changes how the agent runs.
 
 **Open next waiting session** (Cmd+Shift+. on macOS, Ctrl+Shift+. elsewhere) opens the session that has waited longest on any connected host, and the next one each time you press it. It is also in the Command Center and on the grid as **Next waiting**. Change the keys in Settings, Shortcuts. Background sessions have no card, but one that waits for an approval is counted and opened too.
 

@@ -5,7 +5,7 @@ import { agentStatusFilter, clockTime, elapsed, STATUS_LABEL, type Density } fro
 import { projectColor, providerColor, statusColor } from "./palette";
 import { StatusRing, TileFrame, type Banner, type BodyLine, type Meta, type Pill } from "./tile";
 import { capitalize, modelLabel } from "./tool-detail";
-import { AnswerActions } from "./answer-actions";
+import { AnswerActions, type OpenRequest } from "./answer-actions";
 import { IdleActions } from "./idle-actions";
 import { useAgentTail, type TailLine } from "./use-agent-tail";
 import { liveKey, type AgentLive, type AgentLiveMap } from "./use-host-agents";
@@ -52,8 +52,8 @@ function bodyLines(lines: readonly TailLine[], density: Density): BodyLine[] {
 const isInternalLabel = (label: string) => label.startsWith("paseo.");
 
 /** Silent for too long, with nothing known to be working or waiting behind it. */
-function stalled(live: AgentLive, backgroundWork: number, minutes: number, now: number): boolean {
-  return minutes > 0 && live.subagents.length === 0 && backgroundWork === 0 && now - live.lastOutputAt >= minutes * 60_000;
+function stalled(live: AgentLive, backgroundWork: number, minutes: number): boolean {
+  return minutes > 0 && live.subagents.length === 0 && backgroundWork === 0 && live.silentMs >= minutes * 60_000;
 }
 
 export function AgentTile(props: {
@@ -66,6 +66,8 @@ export function AgentTile(props: {
   live: AgentLiveMap;
   /** Minutes without output before a running session is marked; 0 never marks it. */
   stallMinutes: number;
+  /** Opens a request that the card cannot show whole. */
+  onReview: (request: OpenRequest) => void;
   /** The plugin's own host: delete is offered only for its agents. */
   pluginHostId: string;
   navigation: PluginScreenProps["navigation"];
@@ -133,12 +135,12 @@ export function AgentTile(props: {
     };
   } else if (filter === "error" && density !== "simple") {
     banner = { text: "Error", tone: "danger" };
-  } else if (filter === "running" && live && stalled(live, snapshot.backgroundWork.count, props.stallMinutes, props.now)) {
+  } else if (filter === "running" && live && stalled(live, snapshot.backgroundWork.count, props.stallMinutes)) {
     // A long build is silent too, so name the tool that is still running.
     const last = tail.lines[tail.lines.length - 1];
     const tool = last?.kind === "tool" && last.text.startsWith("… ") ? last.text.slice(2) : null;
     banner = {
-      text: `No output for ${Math.floor((props.now - live.lastOutputAt) / 60_000)}m`,
+      text: `No output for ${Math.floor(live.silentMs / 60_000)}m`,
       tone: "warning",
       label: density !== "simple" && tool ? "Running" : undefined,
       detail: tool,
@@ -184,7 +186,7 @@ export function AgentTile(props: {
               }}
             />
           ) : null}
-          {pending[0] ? <AnswerActions key={pending[0].id} agent={agent} pending={pending[0]} theme={theme} inline={density !== "simple"} /> : null}
+          {pending[0] ? <AnswerActions key={pending[0].id} agent={agent} pending={pending[0]} theme={theme} inline={density !== "simple"} onReview={props.onReview} /> : null}
           {filter === "idle" && density !== "simple" ? (
             <IdleActions agent={agent} theme={theme} canDelete={agent.hostId === props.pluginHostId} />
           ) : null}

@@ -53,21 +53,19 @@ function HostHooksSwitch({ host }: { host: PluginHostSummary }) {
 
 function StallSelect() {
   const settings = useSettings(STALL_SETTINGS);
-  const [error, setError] = useState<string | null>(null);
   const ready = settings.status === "ready";
   return (
     <SettingsSelect
       label="Mark a running session as silent after"
       hint="A long build or test run can be silent too, so the card also names the tool that is still running."
-      error={error}
+      error={ready ? settings.saveError : null}
       value={String(ready ? settings.values.minutes : 10)}
       options={STALL_CHOICES.map((minutes) => ({ value: String(minutes), label: minutes === 0 ? "Off" : `${minutes} minutes` }))}
       disabled={!ready}
       onValueChange={(value) => {
         const minutes = STALL_CHOICES.find((choice) => String(choice) === value);
         if (settings.status !== "ready" || minutes === undefined) return;
-        setError(null);
-        settings.save({ minutes }, settings.revision).catch((caught: unknown) => setError(String(caught)));
+        void settings.save({ minutes }, settings.revision);
       }}
     />
   );

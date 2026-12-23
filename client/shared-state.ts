@@ -8,9 +8,11 @@ interface SharedState {
   cursor: { key: string; since: string } | null;
   /** Owned by use-host-agents. */
   replyChecks: Map<string, unknown>;
+  /** When each pending request was first seen, by host and then `agentId/requestId`. */
+  requestsSeen: Map<string, Map<string, string>>;
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
 const store = globalThis as { [KEY]?: SharedState };
 
-export const shared: SharedState = (store[KEY] ??= { cursor: null, replyChecks: new Map() });
+export const shared: SharedState = (store[KEY] ??= { cursor: null, replyChecks: new Map(), requestsSeen: new Map() });

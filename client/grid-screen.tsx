@@ -13,6 +13,7 @@ import { FlatList, Icon, ProviderIcon, TextInput } from "@getpaseo/plugin/client
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Text, View, type FlatList as NativeFlatList, type ViewToken } from "react-native";
 import { AgentTile } from "./agent-tile";
+import { AnswerDialog, type OpenRequest } from "./answer-actions";
 import { Chip } from "./chip";
 import {
   agentStatusFilter,
@@ -34,7 +35,7 @@ import {
   type AgentStatusFilter,
   type RadioStatus,
 } from "./filters";
-import { DEFAULT_STALL_MINUTES, STALL_SETTINGS } from "../shared/stall";
+import { STALL_SETTINGS } from "../shared/stall";
 import { LobbyFloorView } from "./lobby-floor-view";
 import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
@@ -44,7 +45,7 @@ import { useAppActive } from "./use-app-active";
 import { useConversationSearch } from "./use-conversation-search";
 import { useGridPreferences, type GridPreferences } from "./use-grid-preferences";
 import { useScreenStates } from "./terminal-screen-state";
-import { currentLive, useHostAgents, type AgentLiveMap } from "./use-host-agents";
+import { useHostAgents, type AgentLiveMap } from "./use-host-agents";
 import { nextWaitingScreen, waitingQueue } from "./waiting-queue";
 import { terminalHookStatus, useTerminalAttention } from "./use-terminal-attention";
 import { workspaceProject } from "./workspace-project";
@@ -126,8 +127,9 @@ export function GridScreen(props: PluginScreenProps) {
     () => (selectedHost === null ? onlineHostIds : [selectedHost]),
     [selectedHost, onlineHostIds],
   );
-  const live = useHostAgents(queryHosts, appActive);
-  const waitingCount = waitingQueue(currentLive(onlineHostIds)).length;
+  // Every host, whatever the host filter is: "Next waiting" counts them all.
+  const live = useHostAgents(onlineHostIds, appActive);
+  const waitingCount = waitingQueue(live).length;
   const hostLabel = useCallback(
     (hostId: string) => hosts.find((h) => h.serverId === hostId)?.label ?? hostId,
     [hosts],
@@ -447,8 +449,10 @@ function GridView({
   const [viewportHeight, setViewportHeight] = useState(0);
   const [visibleKeys, setVisibleKeys] = useState<ReadonlySet<string>>(() => new Set());
   const stall = useSettings(STALL_SETTINGS);
-  const stallMinutes = stall.status === "ready" ? stall.values.minutes : DEFAULT_STALL_MINUTES;
-  const now = useNow((density !== "simple" || stallMinutes > 0) && appActive);
+  const stallMinutes = stall.status === "ready" ? stall.values.minutes : 0;
+  // Kept here, not in the card: a card is remounted when the list reorders, and a draft would be lost.
+  const [reviewing, setReviewing] = useState<OpenRequest | null>(null);
+  const now = useNow(density !== "simple" && appActive);
   const list = useRef<NativeFlatList<GridRow>>(null);
   const restoreOffset = useRef(gridOffset.current);
 
@@ -652,7 +656,7 @@ function GridView({
                     return (
                       <View key={item.ref.key} style={{ width: `${100 / columns}%` }}>
                         {item.kind === "agent" ? (
-                          <AgentTile agent={item.ref} now={now} live={live} stallMinutes={stallMinutes} pluginHostId={host.id} {...common} />
+                          <AgentTile agent={item.ref} now={now} live={live} stallMinutes={stallMinutes} onReview={setReviewing} pluginHostId={host.id} {...common} />
                         ) : (
                           <TerminalTile terminal={item.ref} {...common} />
                         )}
@@ -665,6 +669,9 @@ function GridView({
           />
         ) : null}
       </View>
+      {reviewing ? (
+        <AnswerDialog key={reviewing.pending.id} {...reviewing} live={live} theme={theme} onClose={() => setReviewing(null)} />
+      ) : null}
     </>
   );
 }
