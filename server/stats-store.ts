@@ -2,10 +2,11 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { statsRpc, type StatsSummary } from "../shared/stats";
+import { allowRulesRpc, statsRpc, type StatsSummary } from "../shared/stats";
+import { answeredApprovals, matchCommands, suggestRules, type AnsweredApproval, type ApprovalRecord, type BashCall } from "./allow-rules";
 
 /**
- * Stats for the plugin's own host. Only names, statuses and times are kept (never tool input, output
+ * Stats for the plugin's own host. Only names, IDs, statuses and times are kept (never tool input, output
  * or prompt text). Turns and approvals are recorded from hooks, so they start when this runs first;
  * prompts and tool calls are read back from every stored timeline.
  */
@@ -26,10 +27,6 @@ type TurnRecord = {
   /** This turn's own cost: the session total's rise since the turn began. */
   costUsd?: number;
 };
-/** `name`, `kind` and `behavior` were added in 1.3; older records lack them and count as unclassified. */
-type ApprovalRecord =
-  | { t: "req"; agentId: string; id: string; at: string; name?: string; kind?: string }
-  | { t: "res"; id: string; at: string; behavior?: "allow" | "deny" };
 /** [timestamp, tool name, status, skill name] */
 type ToolRow = [string, string, string, string | null];
 type AgentIndex = { updatedAt: string; prompts: string[]; tools: ToolRow[] };
@@ -93,11 +90,9 @@ function skillName(item: { name: string; detail?: unknown }): string | null {
   return typeof detail?.input?.skill === "string" ? detail.input.skill : null;
 }
 
-/** Reads an agent's whole stored timeline into prompt times and tool rows. */
-async function readTimeline(paseo: PaseoApi, agentId: string): Promise<Omit<AgentIndex, "updatedAt">> {
+/** Reads an agent's whole stored timeline. */
+async function readEntries(paseo: PaseoApi, agentId: string) {
   const timeline = paseo.agents.ref(agentId).timeline;
-  const prompts: string[] = [];
-  const tools: ToolRow[] = [];
   let page = await timeline.refetch({ direction: "tail", limit: 0 });
   const pages = [page];
   // `limit: 0` should return every row; page back anyway in case a window caps it.
@@ -105,16 +100,32 @@ async function readTimeline(paseo: PaseoApi, agentId: string): Promise<Omit<Agen
     page = await timeline.refetch({ direction: "before", cursor: page.startCursor, limit: 500 });
     pages.push(page);
   }
-  for (const { entries } of pages) {
-    for (const entry of entries) {
-      const item = entry.item as { type: string; name?: string; status?: string; detail?: unknown };
-      if (item.type === "user_message") prompts.push(entry.timestamp);
-      else if (item.type === "tool_call" && item.name) {
-        tools.push([entry.timestamp, item.name, item.status ?? "completed", skillName({ name: item.name, detail: item.detail })]);
-      }
+  return pages.flatMap(({ entries }) => entries);
+}
+
+/** Prompt times and tool rows for the index. */
+async function readTimeline(paseo: PaseoApi, agentId: string): Promise<Omit<AgentIndex, "updatedAt">> {
+  const prompts: string[] = [];
+  const tools: ToolRow[] = [];
+  for (const entry of await readEntries(paseo, agentId)) {
+    const item = entry.item as { type: string; name?: string; status?: string; detail?: unknown };
+    if (item.type === "user_message") prompts.push(entry.timestamp);
+    else if (item.type === "tool_call" && item.name) {
+      tools.push([entry.timestamp, item.name, item.status ?? "completed", skillName({ name: item.name, detail: item.detail })]);
     }
   }
   return { prompts, tools };
+}
+
+/** Bash calls with their commands, for allow rule suggestions. Held in memory only. */
+async function readBashCalls(paseo: PaseoApi, agentId: string): Promise<BashCall[]> {
+  const calls: BashCall[] = [];
+  for (const entry of await readEntries(paseo, agentId)) {
+    const item = entry.item as { type: string; name?: string; callId?: string; detail?: { command?: unknown } };
+    if (item.type !== "tool_call" || item.name !== "Bash" || !item.callId || typeof item.detail?.command !== "string") continue;
+    calls.push({ callId: item.callId, at: entry.timestamp, command: item.detail.command });
+  }
+  return calls;
 }
 
 export function registerStats(server: PluginServerContext) {
@@ -250,7 +261,16 @@ export function registerStats(server: PluginServerContext) {
     }),
     server.addHook("agent.permission.before", async ({ agent, request }) => {
       await ready;
-      const record: ApprovalRecord = { t: "req", agentId: agent.id, id: request.id, at: new Date().toISOString(), name: request.name, kind: request.kind };
+      const toolUseId = request.metadata?.toolUseId;
+      const record: ApprovalRecord = {
+        t: "req",
+        agentId: agent.id,
+        id: request.id,
+        at: new Date().toISOString(),
+        name: request.name,
+        kind: request.kind,
+        ...(typeof toolUseId === "string" ? { toolUseId } : {}),
+      };
       await append(APPROVALS_FILE, record);
     }),
     server.addHook("agent.permission.after", async ({ requestId, resolution }) => {
@@ -267,6 +287,31 @@ export function registerStats(server: PluginServerContext) {
       readJsonLines<ApprovalRecord>(APPROVALS_FILE),
     ]);
     return summarize({ days, utcOffsetMinutes, index, meta, turns, approvals, recordingSince, indexing: firstTime.size });
+  });
+
+  /** Approved and denied commands by request, read from saved timelines and never written to disk. */
+  const commands = new Map<string, string>();
+  server.handle(allowRulesRpc, async (_input, { paseo }) => {
+    await ready;
+    const approvals = answeredApprovals(await readJsonLines<ApprovalRecord>(APPROVALS_FILE));
+    const unread = new Map<string, AnsweredApproval[]>();
+    for (const approval of approvals) {
+      if (approval.name !== "Bash" || commands.has(approval.id)) continue;
+      unread.set(approval.agentId, [...(unread.get(approval.agentId) ?? []), approval]);
+    }
+    // Shares the index queue, so only one timeline is read at a time.
+    for (const [agentId, requests] of unread) {
+      queue = queue.then(async () => {
+        if (stopped || requests.every(({ id }) => commands.has(id))) return;
+        try {
+          for (const [id, command] of matchCommands(requests, await readBashCalls(paseo, agentId))) commands.set(id, command);
+        } catch (error) {
+          console.error(`[grid-view] approved commands of ${agentId} not read: ${String(error)}`);
+        }
+      });
+    }
+    if (unread.size) await queue;
+    return { rules: suggestRules(approvals, commands) };
   });
 
   return () => {
