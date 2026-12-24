@@ -1,18 +1,10 @@
 import { getPaseoClient } from "@getpaseo/plugin/client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createSessionReader, type HostSessions } from "./session-reader";
 import { toSessionRow, type SessionRow } from "./timeline-model";
 
 const PAGE_LIMIT = 200; // the daemon rejects larger pages
 const MAX_PAGES = 50;
-
-interface HostSessions {
-  rows: SessionRow[];
-  /** The host has more sessions than the page cap reads. */
-  truncated: boolean;
-}
-
-/** The last read of each host, so coming back to the screen shows it at once. */
-const cache = new Map<string, HostSessions>();
 
 /** Every session a host has stored, archived and background ones included. */
 async function listAllSessions(hostId: string): Promise<HostSessions> {
@@ -38,57 +30,66 @@ async function listAllSessions(hostId: string): Promise<HostSessions> {
   return { rows: [...rows.values()], truncated: true };
 }
 
+/** Shared by every opening of the screen, so coming back to it shows the last lists at once. */
+const reader = createSessionReader(listAllSessions);
+
 export interface AllSessions {
   rows: readonly SessionRow[];
   loading: boolean;
-  /** Hosts whose last read failed, with the reason. Their earlier rows stay. */
+  /** Online hosts whose last read failed, with the reason. Their earlier rows stay. */
   errors: ReadonlyMap<string, string>;
   truncated: readonly string[];
   refresh: () => void;
 }
 
-/** Sessions of `hostIds`, read when the screen opens, when the app becomes active and on `refresh`. */
-export function useAllSessions(hostIds: readonly string[], active: boolean): AllSessions {
+const split = (key: string) => key.split(",").filter(Boolean);
+
+/**
+ * Sessions of `hostIds`. Hosts are read when they come online, when the app becomes active and on
+ * `refresh`. A host that goes offline keeps its last list.
+ */
+export function useAllSessions(hostIds: readonly string[], onlineHostIds: readonly string[], active: boolean): AllSessions {
+  const version = useSyncExternalStore(reader.subscribe, reader.version, reader.version);
   const hostKey = hostIds.join(",");
-  const [state, setState] = useState<Omit<AllSessions, "refresh">>(() => ({
-    rows: hostIds.flatMap((id) => cache.get(id)?.rows ?? []),
-    loading: true,
-    errors: new Map(),
-    truncated: [],
-  }));
-  const latest = useRef(0);
+  const onlineKey = onlineHostIds.join(",");
 
   const refresh = useCallback(() => {
-    const read = ++latest.current;
-    const ids = hostKey === "" ? [] : hostKey.split(",");
-    const errors = new Map<string, string>();
-    let left = ids.length;
-    // Shown per host as it answers, so a slow host does not hold back the others.
-    const show = () => {
-      if (read !== latest.current) return;
-      setState({
-        rows: ids.flatMap((id) => cache.get(id)?.rows ?? []),
-        loading: left > 0,
-        errors: new Map(errors),
-        truncated: ids.filter((id) => cache.get(id)?.truncated),
-      });
-    };
-    show();
-    for (const id of ids) {
-      listAllSessions(id)
-        .then((sessions) => void cache.set(id, sessions))
-        .catch((error: unknown) => void errors.set(id, error instanceof Error ? error.message : String(error)))
-        .finally(() => {
-          left--;
-          show();
-        });
-    }
-  }, [hostKey]);
+    for (const id of split(onlineKey)) void reader.read(id);
+  }, [onlineKey]);
 
+  // Whatever the app state says: an online host is never left unread.
+  const wasOnline = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (active) refresh();
-  }, [active, refresh]);
-  useEffect(() => () => void latest.current++, []);
+    const online = new Set(split(onlineKey));
+    for (const id of online) if (!wasOnline.current.has(id)) void reader.read(id);
+    wasOnline.current = online;
+  }, [onlineKey]);
+
+  const latestRefresh = useRef(refresh);
+  latestRefresh.current = refresh;
+  const wasActive = useRef(true);
+  useEffect(() => {
+    if (active && !wasActive.current) latestRefresh.current();
+    wasActive.current = active;
+  }, [active]);
+
+  const state = useMemo(() => {
+    const ids = split(hostKey);
+    const online = split(onlineKey);
+    const errors = new Map<string, string>();
+    for (const id of online) {
+      const error = reader.get(id)?.error;
+      if (error) errors.set(id, error);
+    }
+    return {
+      rows: ids.flatMap((id) => reader.get(id)?.rows ?? []),
+      loading: online.some((id) => reader.get(id)?.loading ?? true),
+      errors,
+      truncated: ids.filter((id) => reader.get(id)?.truncated),
+    };
+    // `version` marks a finished read; the lists live in `reader`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hostKey, onlineKey, version]);
 
   return { ...state, refresh };
 }

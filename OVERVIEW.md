@@ -26,7 +26,7 @@ The grid's **Timeline** chip or **Open session timeline** in the Command Center 
 
 The calendar shows how many sessions fall on each day, and choosing a day shows only that day. You can also filter by today, 7 days or 30 days, host, project, provider, main sessions or subagents, and by archived, not archived or **Needs attention** (waiting for you, failed, or finished and not opened yet). Background sessions are hidden until you turn them on. Search matches titles, projects, workspaces, branches, models, labels and hosts, not the conversation. Every count reflects the other filters. Filters are kept on each device; the chosen day and the search are not.
 
-Choosing a session opens it. When its workspace is archived too, Paseo asks to unarchive the workspace first. Statuses are live, as in the grid. The list is read again when a session starts, stops, needs attention, appears or is archived, when you return to the app and when you press **Refresh**.
+Choosing a session opens it. When its workspace is archived too, Paseo asks to unarchive the workspace first. Statuses are live, as in the grid. The list is read again when a session starts, stops, needs attention, appears or is archived, when you return to the app and when you press **Refresh**. A host that loses its connection keeps its last list, marked as not connected.
 
 ## Lobby floors
 

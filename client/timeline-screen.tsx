@@ -82,8 +82,9 @@ export function TimelineScreen({ theme, layout, navigation, openScreen }: Plugin
   const { colors } = theme;
   const hosts = useHosts();
   const onlineHostIds = useMemo(() => hosts.filter((h) => h.status === "online").map((h) => h.serverId), [hosts]);
+  const hostIds = useMemo(() => hosts.map((h) => h.serverId), [hosts]);
   const appActive = useAppActive();
-  const { rows: listed, loading, errors, truncated, refresh } = useAllSessions(onlineHostIds, appActive);
+  const { rows: listed, loading, errors, truncated, refresh } = useAllSessions(hostIds, onlineHostIds, appActive);
   const live = useHostAgents(onlineHostIds, appActive);
   const statusGroups = useAgents({ hosts: onlineHostIds, groupBy: (agent) => agentStatusFilter(agent, live) });
   /** Changes when a session starts, stops, needs something, appears or is archived, not on every output. */
@@ -117,8 +118,8 @@ export function TimelineScreen({ theme, layout, navigation, openScreen }: Plugin
   const stacked = layout.compact || (width > 0 && width < MIN_SPLIT_WIDTH);
 
   const hostLabel = (hostId: string) => hosts.find((h) => h.serverId === hostId)?.label ?? hostId;
-  // A saved host that is offline or gone falls back to all hosts.
-  const host = prefs.host !== null && onlineHostIds.includes(prefs.host) ? prefs.host : null;
+  // An offline host keeps its last list, so it stays chosen; one that was removed falls back to all.
+  const host = prefs.host !== null && hostIds.includes(prefs.host) ? prefs.host : null;
   const filters = { ...prefs, host, day };
 
   const trimmed = query.trim();
@@ -236,10 +237,10 @@ export function TimelineScreen({ theme, layout, navigation, openScreen }: Plugin
             key={serverId}
             theme={theme}
             label={status === "online" ? label : `${label} (${status})`}
-            count={status === "online" ? (counts.host.get(serverId) ?? 0) : undefined}
+            count={status === "online" || counts.host.has(serverId) ? (counts.host.get(serverId) ?? 0) : undefined}
             dotColor={status !== "online" || errors.has(serverId) ? colors.statusDanger : colors.statusSuccess}
             selected={host === serverId}
-            disabled={status !== "online"}
+            disabled={status !== "online" && !counts.host.has(serverId) && host !== serverId}
             onPress={() => setPrefs({ host: serverId })}
           />
         ))}
@@ -338,6 +339,11 @@ export function TimelineScreen({ theme, layout, navigation, openScreen }: Plugin
         </Text>
         {filtered ? action("Clear filters", "X", clear) : null}
       </View>
+      {hosts
+        .filter(({ serverId, status }) => status !== "online" && (host === null || host === serverId) && listed.some((row) => row.hostId === serverId))
+        .map(({ serverId, label }) => (
+          <Text key={serverId} style={muted}>{`${label} is not connected. Showing its last list.`}</Text>
+        ))}
       {[...errors].map(([hostId, message]) => (
         <Text key={hostId} style={{ color: colors.statusDanger, fontSize: 12 }}>
           {`${hostLabel(hostId)} could not be read: ${message}. Its sessions may be missing or out of date.`}
