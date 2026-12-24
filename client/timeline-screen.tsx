@@ -403,7 +403,7 @@ export function TimelineScreen({ theme, layout, navigation, openScreen }: Plugin
   );
 }
 
-/** One session on the rail: its time, a dot in its project's color, and what it was about. */
+/** One session on the rail: its time, a dot in its status color, and what it was about. */
 function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean; hostLabel: string | null; onOpen?: () => void }) {
   const { theme, row, last, hostLabel, onOpen } = props;
   const { colors } = theme;
@@ -446,8 +446,8 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
             height: 10,
             borderRadius: 5,
             borderWidth: 2,
-            borderColor: color,
-            backgroundColor: archived ? colors.surface0 : color,
+            borderColor: tone,
+            backgroundColor: archived ? colors.surface0 : tone,
           }}
         />
       </View>
