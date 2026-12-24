@@ -78,7 +78,7 @@ function dayTitle(day: string, today: string): string {
 }
 
 /** Every session on every host, archived ones included, by the time it was last prompted. */
-export function TimelineScreen({ theme, layout, navigation, openScreen }: PluginScreenProps) {
+export function TimelineView({ theme, layout, navigation, onShowGrid }: Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & { onShowGrid: () => void }) {
   const { colors } = theme;
   const hosts = useHosts();
   const onlineHostIds = useMemo(() => hosts.filter((h) => h.status === "online").map((h) => h.serverId), [hosts]);
@@ -246,7 +246,7 @@ export function TimelineScreen({ theme, layout, navigation, openScreen }: Plugin
         ))}
         <View style={[filterRow, { marginLeft: "auto" }]}>
           {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
-          {action("Show Grid", "LayoutGrid", () => openScreen({ screenId: "grid" }))}
+          {action("Show Grid", "LayoutGrid", onShowGrid)}
         </View>
       </View>
       <View style={filterRow}>

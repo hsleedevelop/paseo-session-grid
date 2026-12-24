@@ -48,7 +48,7 @@ export function NextWaitingScreen({ theme, params, navigation, openScreen }: Plu
       {message ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => openScreen({ screenId: "grid" })}
+          onPress={() => openScreen({ screenId: "grid", params: { view: "grid", at: String(Date.now()) } })}
           style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border }}
         >
           <Text style={{ color: colors.foreground }}>Open session grid</Text>

@@ -36,7 +36,7 @@ Open **Show Lobby → Floors** to see Agent Lab, with one floor per connected ho
 
 Floors and their project Rooms share a host style: Lab, wine-walled Retro or brass-walled Hotel. Styles use saved host IDs and do not change when filtering hosts, selecting a project or switching views. Up to three hosts receive distinct styles; additional hosts reuse the palette pool. Selecting a project keeps its existing Floor seats and fills seats vacated by other projects before using **More sessions**. Search and status filters keep dimming sessions in place.
 
-The grid remembers on each device whether you last had the grid, Rooms or Floors open.
+The grid remembers on each device whether you last had the grid, Rooms, Floors or the timeline open.
 
 The sprite art uses the [agent-lobby pixel renderer](https://github.com/linhmh8/agent-lobby/tree/411692e3b61dcd5d4c182279769e6e4d0776ec97/client/pixel).
 

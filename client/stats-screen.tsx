@@ -85,7 +85,7 @@ function usePrefs() {
 export function StatsScreen(props: PluginScreenProps) {
   const { theme, navigation, host } = props;
   // Newer apps pass openScreen to screens; 0.19.1's types do not, so hide Show Grid without it.
-  const openScreen = (props as { openScreen?: (input: { screenId: string }) => void }).openScreen;
+  const openScreen = (props as { openScreen?: (input: { screenId: string; params?: Record<string, string> }) => void }).openScreen;
   const { colors } = theme;
   const [prefs, setPrefs] = usePrefs();
   const fetchStats = useRpc(statsRpc);
@@ -169,7 +169,7 @@ export function StatsScreen(props: PluginScreenProps) {
               label="Show Grid"
               leading={<Icon name="LayoutGrid" size={13} color={colors.accent} />}
               selected={false}
-              onPress={() => openScreen({ screenId: "grid" })}
+              onPress={() => openScreen({ screenId: "grid", params: { view: "grid", at: String(Date.now()) } })}
             />
           </>
         ) : null}

@@ -15,6 +15,7 @@ const DEFAULTS: GridPreferences = {
   sort: "status",
   group: "none",
   density: "standard",
+  timeline: false,
   lobby: false,
   lobbyLayout: "rooms",
 };

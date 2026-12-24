@@ -41,6 +41,7 @@ import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
 import { TerminalTile } from "./terminal-tile";
 import { TILE_MIN_WIDTH } from "./tile";
+import { TimelineView } from "./timeline-screen";
 import { useAppActive } from "./use-app-active";
 import { useConversationSearch } from "./use-conversation-search";
 import { useGridPreferences, type GridPreferences } from "./use-grid-preferences";
@@ -112,13 +113,16 @@ export function GridScreen(props: PluginScreenProps) {
   const appActive = useAppActive();
 
   const statusParam = params.status;
+  const viewParam = params.view;
   const pressedAt = params.at;
   useEffect(() => {
     if (statusParam && (STATUS_FILTERS as readonly string[]).includes(statusParam)) {
       gridOffset.current = 0;
-      setPrefs({ status: statusParam as RadioStatus, kind: null, session: null, provider: null, lobby: false });
+      setPrefs({ status: statusParam as RadioStatus, kind: null, session: null, provider: null, lobby: false, timeline: false });
     }
-  }, [statusParam, pressedAt, setPrefs]);
+    if (viewParam === "grid") setPrefs({ lobby: false, timeline: false });
+    else if (viewParam === "timeline") setPrefs({ timeline: true });
+  }, [statusParam, viewParam, pressedAt, setPrefs]);
 
   const onlineHostIds = useMemo(() => hosts.filter((h) => h.status === "online").map((h) => h.serverId), [hosts]);
   // A saved host that is offline or gone falls back to all hosts.
@@ -235,7 +239,7 @@ export function GridScreen(props: PluginScreenProps) {
             label="Timeline"
             leading={<Icon name="CalendarClock" size={13} color={colors.accent} />}
             selected={false}
-            onPress={() => openScreen({ screenId: "timeline" })}
+            onPress={() => setPrefs({ timeline: true })}
           />
           <Chip
             theme={theme}
@@ -351,6 +355,10 @@ export function GridScreen(props: PluginScreenProps) {
         ) : null}
       </View>
     );
+  }
+
+  if (prefs.timeline) {
+    return <TimelineView theme={theme} layout={layout} navigation={navigation} onShowGrid={() => setPrefs({ timeline: false, lobby: false })} />;
   }
 
   return (
