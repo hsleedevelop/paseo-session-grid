@@ -19,6 +19,7 @@ import {
   shiftDay,
   timelineItems,
   withLiveStates,
+  workspaceLabel,
   type Facet,
   type Period,
   type SessionRow,
@@ -418,21 +419,17 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
   const tone = stateColor(theme, row.state);
   const archived = row.state === "archived";
   const startedDay = dayKey(row.createdAt);
-  const place = row.branch ?? row.workspace;
+  const workspace = workspaceLabel(row);
   const title = row.title || "Untitled session";
   const details = [
-    row.model ?? row.provider,
     hostLabel,
-    row.sub ? "subagent" : null,
     row.background ? "background" : null,
     startedDay === dayKey(row.at) ? null : `started ${dayDate(startedDay).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
-    // Last, because a long workspace name is cut off.
-    place && place !== row.project && place !== title ? place : null,
   ].filter(Boolean);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${STATE_LABEL[row.state]}`}
+      accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}`}
       accessibilityHint="Opens this session"
       disabled={!onOpen}
       onPress={onOpen}
@@ -470,8 +467,9 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
             </Text>
           )}
         </View>
-        <Text style={{ color: colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
+        <Text style={{ color: archived ? colors.foregroundMuted : withAlpha(colors.foreground, 0.75), fontSize: 11 }} numberOfLines={1}>
           <Text style={{ color }}>{row.project}</Text>
+          {workspace ? `  ›  ${workspace}` : ""}
           {details.length ? `  ·  ${details.join("  ·  ")}` : ""}
         </Text>
       </View>

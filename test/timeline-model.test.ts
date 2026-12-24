@@ -12,6 +12,7 @@ import {
   timelineItems,
   toSessionRow,
   withLiveStates,
+  workspaceLabel,
   type ListedSession,
   type TimelineFilters,
 } from "../client/timeline-model.ts";
@@ -21,11 +22,13 @@ process.env.TZ = "Asia/Seoul";
 const NONE: TimelineFilters = { host: null, project: null, provider: null, state: null, session: null, showBackground: false, period: null, day: null };
 const TODAY = "2026-12-24";
 
+const listed: ListedSession = {
+  id: "a", title: "a", provider: "claude", model: null, cwd: "/w/app", status: "closed", labels: {},
+  createdAt: "2026-12-01T00:00:00.000Z", lastUserMessageAt: null, pendingPermissions: [],
+};
+
 function row(id: string, at: string | null, extra: Partial<ListedSession> = {}, project = "app") {
-  const agent: ListedSession = {
-    id, title: id, provider: "claude", model: null, cwd: "/w/app", status: "closed", labels: {},
-    createdAt: "2026-12-01T00:00:00.000Z", lastUserMessageAt: at, pendingPermissions: [], ...extra,
-  };
+  const agent: ListedSession = { ...listed, id, title: id, lastUserMessageAt: at, ...extra };
   return toSessionRow("h", agent, { projectName: project });
 }
 const ids = (rows: { agentId: string }[]) => rows.map((r) => r.agentId);
@@ -49,6 +52,14 @@ test("an archived session keeps no attention state", () => {
   assert.equal(row("d", null, { status: "error" }).state, "error");
   assert.equal(row("e", null).state, "open");
   assert.ok(inState(row("e", null), "open") && !inState(row("e", null), "attention"));
+});
+
+test("a workspace is named only when it adds to the project and title", () => {
+  const label = (workspaceName: string | null, currentBranch = "main") =>
+    workspaceLabel(toSessionRow("h", { ...listed, title: "Fix zoom" }, { projectName: "app", workspaceName, checkout: { currentBranch } }));
+  assert.equal(label("graph-zoom"), "graph-zoom");
+  assert.equal(label("feat/zoom", "feat/zoom"), "feat/zoom");
+  for (const same of ["app", "main", "master", "Fix zoom", null]) assert.equal(label(same), null);
 });
 
 test("live states replace the listed ones, except for archived sessions", () => {

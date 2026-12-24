@@ -83,6 +83,14 @@ export function toSessionRow(hostId: string, agent: ListedSession, project: List
 }
 
 /**
+ * The workspace name when it says more than the project and title the row already shows. An unnamed
+ * workspace is called after its branch, and a default branch says nothing.
+ */
+export function workspaceLabel({ workspace, project, title }: Pick<SessionRow, "workspace" | "project" | "title">): string | null {
+  return workspace && ![project, title, "main", "master"].includes(workspace) ? workspace : null;
+}
+
+/**
  * Rows with the state the grid shows right now, by row key. The grid also knows of unanswered reply
  * cards and running subagents, which the session list does not carry.
  */
