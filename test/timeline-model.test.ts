@@ -6,6 +6,7 @@ import {
   filterRows,
   inState,
   monthWeeks,
+  namesByLatest,
   shiftDay,
   shiftMonth,
   timelineItems,
@@ -71,6 +72,18 @@ test("rows are newest first under one header per day", () => {
     items.map((item) => (item.type === "day" ? `${item.day} ${item.count}` : `${item.row.agentId}${item.last ? "." : ""}`)),
     ["2026-12-24 2", "late", "early.", "2026-12-22 1", "old."],
   );
+});
+
+test("projects are ordered by their latest session, not by how many they have", () => {
+  const rows = [
+    row("a", "2026-12-20T03:00:00.000Z", {}, "big"),
+    row("b", "2026-12-21T03:00:00.000Z", {}, "big"),
+    row("c", "2026-12-23T03:00:00.000Z", {}, "recent"),
+    row("d", "2026-12-10T03:00:00.000Z", {}, "recent"),
+    row("e", "2026-12-21T03:00:00.000Z", {}, "also"),
+    row("f", "2026-12-05T03:00:00.000Z", { archivedAt: "2026-12-24T03:00:00.000Z" }, "archived"),
+  ];
+  assert.deepEqual(namesByLatest(rows, (r) => r.project), ["recent", "also", "big", "archived"]);
 });
 
 test("periods include today and a picked day replaces them", () => {

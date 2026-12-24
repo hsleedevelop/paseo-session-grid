@@ -178,6 +178,13 @@ export function countBy(rows: readonly SessionRow[], keyOfRow: (row: SessionRow)
   return counts;
 }
 
+/** Names in the order of their newest row, latest first. */
+export function namesByLatest(rows: readonly SessionRow[], nameOf: (row: SessionRow) => string): string[] {
+  const latest = new Map<string, number>();
+  for (const row of rows) latest.set(nameOf(row), Math.max(latest.get(nameOf(row)) ?? 0, Date.parse(row.at)));
+  return [...latest].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+}
+
 export type TimelineItem =
   | { type: "day"; key: string; day: string; count: number }
   | { type: "session"; key: string; row: SessionRow; last: boolean };

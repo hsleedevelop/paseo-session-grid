@@ -15,6 +15,7 @@ import {
   dayKey,
   filterRows,
   inState,
+  namesByLatest,
   shiftDay,
   timelineItems,
   withLiveStates,
@@ -133,15 +134,17 @@ export function TimelineView({ theme, layout, navigation, onShowGrid }: Pick<Plu
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, trimmed, hosts],
   );
-  const { items, shown, counts } = useMemo(() => {
+  const { items, shown, counts, projectNames } = useMemo(() => {
     const within = (except?: Facet) => filterRows(found, filters, today, except);
     const visible = within();
+    const inProjects = within("project");
     return {
       shown: visible.length,
       items: timelineItems(visible),
+      projectNames: namesByLatest(inProjects, (row) => row.project),
       counts: {
         host: countBy(within("host"), (row) => row.hostId),
-        project: countBy(within("project"), (row) => row.project),
+        project: countBy(inProjects, (row) => row.project),
         provider: countBy(within("provider"), (row) => row.provider),
         session: countBy(within("session"), (row) => (row.sub ? "sub" : "main")),
         state: within("state"),
@@ -153,13 +156,11 @@ export function TimelineView({ theme, layout, navigation, onShowGrid }: Pick<Plu
   }, [found, prefs, host, day, today]);
 
   const sum = (map: ReadonlyMap<string, number>) => [...map.values()].reduce((total, count) => total + count, 0);
-  /** Choices by size; the chosen one stays even when nothing matches it, so it can be cleared. */
-  const choices = (map: ReadonlyMap<string, number>, chosen: string | null) => {
-    const names = [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
-    return chosen !== null && !map.has(chosen) ? [...names, chosen] : names;
-  };
-  const providers = choices(counts.provider, prefs.provider);
-  const projects = choices(counts.project, prefs.project);
+  /** The chosen one stays even when nothing matches it, so it can be cleared. */
+  const withChosen = (names: string[], chosen: string | null) => (chosen !== null && !names.includes(chosen) ? [...names, chosen] : names);
+  const bySize = [...counts.provider].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+  const providers = withChosen(bySize, prefs.provider);
+  const projects = withChosen(projectNames, prefs.project);
   const topProjects = projects.filter((name, index) => allProjects || index < TOP_PROJECTS || name === prefs.project);
   const filtered =
     trimmed !== "" || day !== null || host !== null || prefs.showBackground ||
