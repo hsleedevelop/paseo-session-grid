@@ -1,4 +1,4 @@
-/** Pure logic of the session timeline: which day a session falls on, filters, counts and the month grid. */
+/** Pure logic of the session timeline and the project cards: days, filters, counts and the month grid. */
 
 export type SessionState = "waiting" | "error" | "running" | "finished" | "open" | "archived";
 export type StateFilter = "attention" | "open" | "archived";
@@ -12,6 +12,7 @@ export interface SessionRow {
   provider: string;
   model: string | null;
   project: string;
+  workspaceId: string | null;
   workspace: string | null;
   branch: string | null;
   labels: readonly string[];
@@ -31,6 +32,7 @@ export interface ListedSession {
   provider: string;
   model: string | null;
   cwd: string;
+  workspaceId?: string | null;
   status: string;
   labels: Record<string, string>;
   createdAt: string;
@@ -68,6 +70,7 @@ export function toSessionRow(hostId: string, agent: ListedSession, project: List
     provider: agent.provider,
     model: agent.model,
     project: project?.projectName || agent.cwd.split("/").filter(Boolean).pop() || agent.cwd,
+    workspaceId: agent.workspaceId ?? null,
     workspace: project?.workspaceName ?? null,
     branch: project?.checkout?.currentBranch ?? null,
     // Paseo keeps its own bookkeeping in labels too.
@@ -191,6 +194,57 @@ export function namesByLatest(rows: readonly SessionRow[], nameOf: (row: Session
   const latest = new Map<string, number>();
   for (const row of rows) latest.set(nameOf(row), Math.max(latest.get(nameOf(row)) ?? 0, Date.parse(row.at)));
   return [...latest].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+}
+
+const RECENT_SESSIONS = 3;
+/** The states a project card counts, most urgent first. */
+export const CARD_STATES = ["waiting", "error", "running", "finished"] as const satisfies readonly SessionState[];
+
+export interface ProjectCard {
+  name: string;
+  hostIds: string[];
+  counts: ReadonlyMap<SessionState, number>;
+  /** Archived ones included, as in the timeline the card opens. */
+  sessions: number;
+  /** Workspaces with a session that is not archived. */
+  workspaces: number;
+  at: string;
+  /** Newest first, one per workspace: a workspace's sessions often share one title. */
+  recent: SessionRow[];
+}
+
+export const needsAttention = (card: ProjectCard) => ATTENTION.some((state) => card.counts.has(state));
+
+/** One card per project name, those that need attention first, then by latest session. */
+export function projectCards(rows: readonly SessionRow[]): ProjectCard[] {
+  const projects = new Map<string, SessionRow[]>();
+  for (const row of [...rows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.key.localeCompare(b.key))) {
+    const bucket = projects.get(row.project);
+    if (bucket) bucket.push(row);
+    else projects.set(row.project, [row]);
+  }
+  const workspaceOf = (row: SessionRow) => (row.workspaceId === null ? row.key : `${row.hostId}/${row.workspaceId}`);
+  const cards = [...projects].map(([name, sessions]): ProjectCard => {
+    const recent = new Map<string, SessionRow>();
+    for (const row of sessions) if (!row.sub && !recent.has(workspaceOf(row))) recent.set(workspaceOf(row), row);
+    return {
+      name,
+      hostIds: [...new Set(sessions.map((row) => row.hostId))],
+      counts: countBy(sessions, (row) => row.state) as Map<SessionState, number>,
+      sessions: sessions.length,
+      workspaces: new Set(sessions.filter((row) => row.workspaceId !== null && row.state !== "archived").map(workspaceOf)).size,
+      at: sessions[0]!.at,
+      recent: [...recent.values()].slice(0, RECENT_SESSIONS),
+    };
+  });
+  return cards.sort(
+    (a, b) => Number(needsAttention(b)) - Number(needsAttention(a)) || Date.parse(b.at) - Date.parse(a.at) || a.name.localeCompare(b.name),
+  );
+}
+
+/** No session in the last 30 days, and nothing running or waiting for the user. */
+export function isOldProject(card: ProjectCard, today: string): boolean {
+  return dayKey(card.at) < shiftDay(today, 1 - PERIOD_DAYS["30d"]) && !CARD_STATES.some((state) => card.counts.has(state));
 }
 
 export type TimelineItem =

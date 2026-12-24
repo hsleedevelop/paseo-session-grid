@@ -28,6 +28,12 @@ The calendar shows how many sessions fall on each day, and choosing a day shows 
 
 Choosing a session opens it. When its workspace is archived too, Paseo asks to unarchive the workspace first. Statuses are live, as in the grid. The list is read again when a session starts, stops, needs attention, appears or is archived, when you return to the app and when you press **Refresh**. A host that loses its connection keeps its last list, marked as not connected.
 
+## Projects
+
+The grid's **Projects** chip or **Open session projects** in the Command Center shows one card per project across the connected hosts. A card has the time of the project's last prompt, how many of its sessions are waiting, failed, running or unread, its three most recent workspaces, and its number of sessions and open workspaces. Projects that need attention come first, then the most recently used. Projects without a session in the last 30 days are folded under **Older projects**. Search matches project names and the titles, workspaces and branches of their sessions.
+
+Choosing a card opens the timeline with only that project, replacing the filters the timeline had. Projects with the same name share a card, also across hosts, as in the timeline. Background sessions are not counted, and a project without any session has no card.
+
 ## Lobby floors
 
 Open **Show Lobby → Rooms** for one quarter-view pixel office per project, using the same Agent Lab art and palette as Floors. Workspaces and branches sharing the same SDK project ref share a room; projects with the same name or on different hosts stay separate. Each agent keeps its desk when its status or the current search/filter changes. Sessions without workspace metadata remain in a temporary workspace room until metadata arrives. Choose a desk to open its session. Six desks fit in each room; **More sessions** keeps additional sessions accessible. Two rooms fit on each row. In Rooms and Floors, characters type, shift or nod in place, following the system’s reduced motion setting.
@@ -36,7 +42,7 @@ Open **Show Lobby → Floors** to see Agent Lab, with one floor per connected ho
 
 Floors and their project Rooms share a host style: Lab, wine-walled Retro or brass-walled Hotel. Styles use saved host IDs and do not change when filtering hosts, selecting a project or switching views. Up to three hosts receive distinct styles; additional hosts reuse the palette pool. Selecting a project keeps its existing Floor seats and fills seats vacated by other projects before using **More sessions**. Search and status filters keep dimming sessions in place.
 
-The grid remembers on each device whether you last had the grid, Rooms, Floors or the timeline open.
+The grid remembers on each device whether you last had the grid, Rooms, Floors, the projects or the timeline open.
 
 The sprite art uses the [agent-lobby pixel renderer](https://github.com/linhmh8/agent-lobby/tree/411692e3b61dcd5d4c182279769e6e4d0776ec97/client/pixel).
 

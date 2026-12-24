@@ -39,6 +39,14 @@ export default function contribute(client: PluginClientContext) {
       onSelect: ({ openScreen }) => openScreen({ screenId: "stats" }),
     }),
     client.addCommandCenterItem({
+      id: "open-projects",
+      title: "Open session projects",
+      icon: "Folder",
+      context: "global",
+      keywords: ["project list", "all projects"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: "grid", params: { view: "projects", at: String(Date.now()) } }),
+    }),
+    client.addCommandCenterItem({
       id: "open-timeline",
       title: "Open session timeline",
       icon: "CalendarClock",

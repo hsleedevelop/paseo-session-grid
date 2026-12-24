@@ -16,9 +16,17 @@ const DEFAULTS: GridPreferences = {
   group: "none",
   density: "standard",
   timeline: false,
+  projects: false,
   lobby: false,
   lobbyLayout: "rooms",
 };
+
+export type GridViewName = "grid" | "lobby" | "projects" | "timeline";
+
+/** The choices that show one view and leave the others. */
+export function showView(view: GridViewName): Pick<GridPreferences, "timeline" | "projects" | "lobby"> {
+  return { timeline: view === "timeline", projects: view === "projects", lobby: view === "lobby" };
+}
 
 /** Grid choices kept per device. */
 export function useGridPreferences(): [GridPreferences, (patch: Partial<GridPreferences>) => void] {

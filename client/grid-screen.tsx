@@ -40,11 +40,12 @@ import { LobbyFloorView } from "./lobby-floor-view";
 import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
 import { TerminalTile } from "./terminal-tile";
+import { ProjectsView } from "./projects-view";
 import { TILE_MIN_WIDTH } from "./tile";
-import { TimelineView } from "./timeline-screen";
+import { TimelineView, type TimelineTarget } from "./timeline-screen";
 import { useAppActive } from "./use-app-active";
 import { useConversationSearch } from "./use-conversation-search";
-import { useGridPreferences, type GridPreferences } from "./use-grid-preferences";
+import { showView, useGridPreferences, type GridPreferences, type GridViewName } from "./use-grid-preferences";
 import { useScreenStates } from "./terminal-screen-state";
 import { useHostAgents, type AgentLiveMap } from "./use-host-agents";
 import { nextWaitingScreen, waitingQueue } from "./waiting-queue";
@@ -109,6 +110,8 @@ export function GridScreen(props: PluginScreenProps) {
   const [prefs, setPrefs] = useGridPreferences();
   const { session, status: selectedStatus, showIdle, showClosed, provider, sort, lobby, lobbyLayout } = prefs;
   const [query, setQuery] = useState("");
+  /** Set when a project card opens the timeline; any other way in keeps the timeline's own filters. */
+  const [timelineTarget, setTimelineTarget] = useState<TimelineTarget | null>(null);
   const gridOffset = useRef(0);
   const appActive = useAppActive();
 
@@ -118,11 +121,17 @@ export function GridScreen(props: PluginScreenProps) {
   useEffect(() => {
     if (statusParam && (STATUS_FILTERS as readonly string[]).includes(statusParam)) {
       gridOffset.current = 0;
-      setPrefs({ status: statusParam as RadioStatus, kind: null, session: null, provider: null, lobby: false, timeline: false });
+      setPrefs({ status: statusParam as RadioStatus, kind: null, session: null, provider: null, ...showView("grid") });
     }
-    if (viewParam === "grid") setPrefs({ lobby: false, timeline: false });
-    else if (viewParam === "timeline") setPrefs({ timeline: true });
+    if (viewParam === "grid" || viewParam === "projects" || viewParam === "timeline") {
+      setTimelineTarget(null);
+      setPrefs(showView(viewParam));
+    }
   }, [statusParam, viewParam, pressedAt, setPrefs]);
+  const openView = (view: GridViewName, target: TimelineTarget | null = null) => {
+    setTimelineTarget(target);
+    setPrefs(showView(view));
+  };
 
   const onlineHostIds = useMemo(() => hosts.filter((h) => h.status === "online").map((h) => h.serverId), [hosts]);
   // A saved host that is offline or gone falls back to all hosts.
@@ -236,10 +245,17 @@ export function GridScreen(props: PluginScreenProps) {
           ) : null}
           <Chip
             theme={theme}
+            label="Projects"
+            leading={<Icon name="Folder" size={13} color={colors.accent} />}
+            selected={false}
+            onPress={() => openView("projects")}
+          />
+          <Chip
+            theme={theme}
             label="Timeline"
             leading={<Icon name="CalendarClock" size={13} color={colors.accent} />}
             selected={false}
-            onPress={() => setPrefs({ timeline: true })}
+            onPress={() => openView("timeline")}
           />
           <Chip
             theme={theme}
@@ -253,7 +269,7 @@ export function GridScreen(props: PluginScreenProps) {
             label={lobby ? "Show Grid" : "Show Lobby"}
             leading={<Icon name={lobby ? "LayoutGrid" : "Users"} size={13} color={colors.accent} />}
             selected={false}
-            onPress={() => setPrefs({ lobby: !lobby })}
+            onPress={() => openView(lobby ? "grid" : "lobby")}
           />
         </View>
       </View>
@@ -358,7 +374,29 @@ export function GridScreen(props: PluginScreenProps) {
   }
 
   if (prefs.timeline) {
-    return <TimelineView theme={theme} layout={layout} navigation={navigation} onShowGrid={() => setPrefs({ timeline: false, lobby: false })} />;
+    return (
+      <TimelineView
+        theme={theme}
+        layout={layout}
+        navigation={navigation}
+        target={timelineTarget}
+        onShowGrid={() => openView("grid")}
+        onShowProjects={() => openView("projects")}
+      />
+    );
+  }
+  if (prefs.projects) {
+    return (
+      <ProjectsView
+        theme={theme}
+        layout={layout}
+        host={prefs.host}
+        onHost={(serverId) => setPrefs({ host: serverId })}
+        onOpen={(target) => openView("timeline", target)}
+        onShowGrid={() => openView("grid")}
+        onShowTimeline={() => openView("timeline")}
+      />
+    );
   }
 
   return (

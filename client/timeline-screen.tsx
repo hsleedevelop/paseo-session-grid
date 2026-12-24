@@ -1,13 +1,14 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useAgents, useHosts, type PluginScreenProps } from "@getpaseo/plugin/client";
+import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, ProviderIcon, ScrollView, TextInput } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { TIMELINE_PREFERENCES } from "../shared/preferences";
 import { Chip } from "./chip";
-import { agentStatusFilter, clockTime, matchesQuery, SESSION_LABEL } from "./filters";
-import { projectColor, statusColor, withAlpha } from "./palette";
+import { clockTime, matchesQuery, SESSION_LABEL } from "./filters";
+import { projectColor, withAlpha } from "./palette";
+import { SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import { TimelineCalendar } from "./timeline-calendar";
 import {
   countBy,
@@ -18,19 +19,15 @@ import {
   namesByLatest,
   shiftDay,
   timelineItems,
-  withLiveStates,
   workspaceLabel,
   type Facet,
   type Period,
   type SessionRow,
-  type SessionState,
   type StateFilter,
   type TimelineItem,
 } from "./timeline-model";
-import { useAllSessions } from "./use-all-sessions";
-import { useAppActive } from "./use-app-active";
 import { useDevicePreferences } from "./use-device-preferences";
-import { liveKey, useHostAgents } from "./use-host-agents";
+import { useLiveSessions } from "./use-live-sessions";
 
 type Preferences = z.infer<typeof TIMELINE_PREFERENCES.schema>;
 const DEFAULTS: Preferences = {
@@ -45,14 +42,6 @@ const DEFAULTS: Preferences = {
 
 const STATES: readonly StateFilter[] = ["attention", "open", "archived"];
 const STATE_FILTER_LABEL: Record<StateFilter, string> = { attention: "Needs attention", open: "Not archived", archived: "Archived" };
-const STATE_LABEL: Record<SessionState, string> = {
-  waiting: "Waiting",
-  error: "Error",
-  running: "Running",
-  finished: "Unread",
-  open: "Open",
-  archived: "Archived",
-};
 const PERIODS: readonly Period[] = ["today", "7d", "30d"];
 const PERIOD_LABEL: Record<Period, string> = { today: "Today", "7d": "7 days", "30d": "30 days" };
 /** Projects shown before "more". */
@@ -61,13 +50,8 @@ const SIDE_WIDTH = 290;
 /** Narrower screens put the calendar behind a button, so the list keeps its width. */
 const MIN_SPLIT_WIDTH = 760;
 const TIME_WIDTH = 44;
-const REREAD_DELAY_MS = 800;
 
 const filterRow = { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" } as const;
-
-function stateColor(theme: PluginTheme, state: SessionState): string {
-  return statusColor(theme, state === "open" ? "idle" : state === "archived" ? "closed" : state);
-}
 
 function dayTitle(day: string, today: string): string {
   const date = dayDate(day).toLocaleDateString(undefined, {
@@ -79,37 +63,28 @@ function dayTitle(day: string, today: string): string {
   return day === today ? `Today, ${date}` : day === shiftDay(today, -1) ? `Yesterday, ${date}` : date;
 }
 
+/** A project to open the timeline on, in place of the filters it had last. */
+export interface TimelineTarget {
+  project: string;
+  host: string | null;
+}
+
+interface TimelineViewProps extends Pick<PluginScreenProps, "theme" | "layout" | "navigation"> {
+  target: TimelineTarget | null;
+  onShowGrid: () => void;
+  onShowProjects: () => void;
+}
+
 /** Every session on every host, archived ones included, by the time it was last prompted. */
-export function TimelineView({ theme, layout, navigation, onShowGrid }: Pick<PluginScreenProps, "theme" | "layout" | "navigation"> & { onShowGrid: () => void }) {
+export function TimelineView({ theme, layout, navigation, target, onShowGrid, onShowProjects }: TimelineViewProps) {
   const { colors } = theme;
-  const hosts = useHosts();
-  const onlineHostIds = useMemo(() => hosts.filter((h) => h.status === "online").map((h) => h.serverId), [hosts]);
-  const hostIds = useMemo(() => hosts.map((h) => h.serverId), [hosts]);
-  const appActive = useAppActive();
-  const { rows: listed, loading, errors, truncated, refresh } = useAllSessions(hostIds, onlineHostIds, appActive);
-  const live = useHostAgents(onlineHostIds, appActive);
-  const statusGroups = useAgents({ hosts: onlineHostIds, groupBy: (agent) => agentStatusFilter(agent, live) });
-  /** Changes when a session starts, stops, needs something, appears or is archived, not on every output. */
-  const statusKey = statusGroups
-    .map((group) => `${group.key}:${group.items.map((ref) => ref.key).sort().join(",")}`)
-    .sort()
-    .join("|");
-  const rows = useMemo(
-    () => withLiveStates(listed, new Map(statusGroups.flatMap((group) => group.items.map((ref) => [liveKey(ref.hostId, ref.id), group.key] as const)))),
-    // `statusGroups` is read through statusKey, so an unchanged grouping keeps the rows.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [listed, statusKey],
-  );
-  const readFor = useRef(statusKey);
-  useEffect(() => {
-    if (!appActive || readFor.current === statusKey) return;
-    const timer = setTimeout(() => {
-      readFor.current = statusKey;
-      refresh();
-    }, REREAD_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [statusKey, appActive, refresh]);
+  const sessions = useLiveSessions();
+  const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
   const [prefs, setPrefs] = useDevicePreferences(TIMELINE_PREFERENCES, DEFAULTS);
+  // Every filter is set, or one kept from before could hide sessions the project card counted.
+  useEffect(() => {
+    if (target) setPrefs({ ...DEFAULTS, ...target });
+  }, [target, setPrefs]);
   const today = dayKey(Date.now());
   const [day, setDay] = useState<string | null>(null);
   const [month, setMonth] = useState(() => today.slice(0, 7));
@@ -248,6 +223,7 @@ export function TimelineView({ theme, layout, navigation, onShowGrid }: Pick<Plu
         ))}
         <View style={[filterRow, { marginLeft: "auto" }]}>
           {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
+          {action("Projects", "Folder", onShowProjects)}
           {action("Show Grid", "LayoutGrid", onShowGrid)}
         </View>
       </View>
@@ -341,21 +317,7 @@ export function TimelineView({ theme, layout, navigation, onShowGrid }: Pick<Plu
         </Text>
         {filtered ? action("Clear filters", "X", clear) : null}
       </View>
-      {hosts
-        .filter(({ serverId, status }) => status !== "online" && (host === null || host === serverId) && listed.some((row) => row.hostId === serverId))
-        .map(({ serverId, label }) => (
-          <Text key={serverId} style={muted}>{`${label} is not connected. Showing its last list.`}</Text>
-        ))}
-      {[...errors].map(([hostId, message]) => (
-        <Text key={hostId} style={{ color: colors.statusDanger, fontSize: 12 }}>
-          {`${hostLabel(hostId)} could not be read: ${message}. Its sessions may be missing or out of date.`}
-        </Text>
-      ))}
-      {truncated.map((hostId) => (
-        <Text key={hostId} style={{ color: colors.statusWarning, fontSize: 12 }}>
-          {`${hostLabel(hostId)} has more sessions than this screen reads. The oldest are left out.`}
-        </Text>
-      ))}
+      <SessionNotices theme={theme} sessions={sessions} host={host} />
     </View>
   );
 

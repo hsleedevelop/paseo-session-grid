@@ -5,8 +5,10 @@ import {
   dayKey,
   filterRows,
   inState,
+  isOldProject,
   monthWeeks,
   namesByLatest,
+  projectCards,
   shiftDay,
   shiftMonth,
   timelineItems,
@@ -127,4 +129,50 @@ test("month weeks start on Sunday and hold every day once", () => {
   assert.equal(shiftMonth("2026-12", 1), "2027-01");
   assert.equal(shiftMonth("2026-01", -1), "2025-12");
   assert.equal(shiftDay("2026-03-01", -1), "2026-02-28");
+});
+
+test("project cards put attention first, then the latest session", () => {
+  const cards = projectCards([
+    row("a", "2026-12-23T03:00:00.000Z", {}, "recent"),
+    row("b", "2026-12-24T03:00:00.000Z", { status: "running" }, "running"),
+    row("c", "2026-10-01T03:00:00.000Z", { status: "error" }, "failed"),
+    row("d", "2026-12-24T04:00:00.000Z", { archivedAt: "2026-12-24T05:00:00.000Z", requiresAttention: true }, "archived"),
+  ]);
+  assert.deepEqual(cards.map((card) => card.name), ["failed", "archived", "running", "recent"]);
+});
+
+test("a project card counts sessions, open workspaces and hosts", () => {
+  const rows = [
+    row("a", "2026-12-24T03:00:00.000Z", { workspaceId: "w1", pendingPermissions: [{}] }),
+    row("b", "2026-12-24T02:00:00.000Z", { workspaceId: "w1" }),
+    row("c", "2026-12-24T01:00:00.000Z", { workspaceId: "w2" }),
+    row("d", "2026-12-23T01:00:00.000Z", { workspaceId: "w3", archivedAt: "2026-12-24T01:00:00.000Z" }),
+    { ...row("e", "2026-12-22T01:00:00.000Z", { workspaceId: "w1" }), key: "other/e", hostId: "other" },
+  ];
+  const [card] = projectCards(rows);
+  assert.equal(card!.sessions, 5);
+  assert.equal(card!.workspaces, 3, "the same id on another host is another workspace");
+  assert.equal(card!.counts.get("waiting"), 1);
+  assert.deepEqual(card!.hostIds, ["h", "other"]);
+  assert.equal(card!.at, "2026-12-24T03:00:00.000Z");
+});
+
+test("a project card names one session per workspace, without subagents", () => {
+  const [card] = projectCards([
+    row("sub", "2026-12-24T09:00:00.000Z", { workspaceId: "w9", labels: { "paseo.parent-agent-id": "a" } }),
+    row("a", "2026-12-24T03:00:00.000Z", { workspaceId: "w1" }),
+    row("b", "2026-12-24T02:00:00.000Z", { workspaceId: "w1" }),
+    row("c", "2026-12-24T01:00:00.000Z", { workspaceId: "w2" }),
+    row("d", "2026-12-23T01:00:00.000Z"),
+    row("e", "2026-12-22T01:00:00.000Z"),
+  ]);
+  assert.deepEqual(ids(card!.recent), ["a", "c", "d"]);
+});
+
+test("a project is old after 30 days unless something in it is running or needs attention", () => {
+  const old = (at: string, extra: Partial<ListedSession> = {}) => isOldProject(projectCards([row("a", at, extra)])[0]!, TODAY);
+  assert.equal(old("2026-11-25T03:00:00.000Z"), false);
+  assert.equal(old("2026-11-24T03:00:00.000Z"), true);
+  assert.equal(old("2026-11-01T03:00:00.000Z", { status: "running" }), false);
+  assert.equal(old("2026-11-01T03:00:00.000Z", { requiresAttention: true }), false);
 });

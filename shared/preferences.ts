@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const choice = <T extends string>(values: readonly [T, ...T[]]) => z.enum(values).nullable().catch(null);
 
-/** The grid's last filter, sort, grouping, density and view (grid, lobby or timeline) choices, kept on each device. */
+/** The grid's last filter, sort, grouping, density and view (grid, lobby, projects or timeline) choices, kept on each device. */
 export const GRID_PREFERENCES = defineSettings({
   id: "grid-preferences",
   scope: "device",
@@ -21,6 +21,8 @@ export const GRID_PREFERENCES = defineSettings({
     density: z.enum(["simple", "standard", "detailed"]).catch("standard"),
     /** The session timeline, shown in place of the grid or lobby. */
     timeline: z.boolean().catch(false),
+    /** The project cards, shown in place of the grid or lobby. */
+    projects: z.boolean().catch(false),
     lobby: z.boolean().catch(false),
     lobbyLayout: z.enum(["rooms", "floors"]).catch("rooms"),
   }),
