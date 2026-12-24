@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   countBy,
   dayKey,
+  filterProjects,
   filterRows,
   inState,
   isOldProject,
@@ -11,11 +12,13 @@ import {
   projectCards,
   shiftDay,
   shiftMonth,
+  sortProjects,
   timelineItems,
   toSessionRow,
   withLiveStates,
   workspaceLabel,
   type ListedSession,
+  type ProjectSort,
   type TimelineFilters,
 } from "../client/timeline-model.ts";
 
@@ -131,14 +134,19 @@ test("month weeks start on Sunday and hold every day once", () => {
   assert.equal(shiftDay("2026-03-01", -1), "2026-02-28");
 });
 
-test("project cards put attention first, then the latest session", () => {
+test("projects sort by attention, latest session, name or number of sessions", () => {
   const cards = projectCards([
     row("a", "2026-12-23T03:00:00.000Z", {}, "recent"),
+    row("a2", "2026-12-01T03:00:00.000Z", {}, "recent"),
     row("b", "2026-12-24T03:00:00.000Z", { status: "running" }, "running"),
     row("c", "2026-10-01T03:00:00.000Z", { status: "error" }, "failed"),
     row("d", "2026-12-24T04:00:00.000Z", { archivedAt: "2026-12-24T05:00:00.000Z", requiresAttention: true }, "archived"),
   ]);
-  assert.deepEqual(cards.map((card) => card.name), ["failed", "archived", "running", "recent"]);
+  const names = (sort: ProjectSort) => sortProjects(cards, sort).map((card) => card.name);
+  assert.deepEqual(names("attention"), ["failed", "archived", "running", "recent"]);
+  assert.deepEqual(names("recent"), ["archived", "running", "recent", "failed"]);
+  assert.deepEqual(names("name"), ["archived", "failed", "recent", "running"]);
+  assert.deepEqual(names("sessions"), ["recent", "archived", "running", "failed"]);
 });
 
 test("a project card counts sessions, open workspaces and hosts", () => {
@@ -175,4 +183,21 @@ test("a project is old after 30 days unless something in it is running or needs 
   assert.equal(old("2026-11-24T03:00:00.000Z"), true);
   assert.equal(old("2026-11-01T03:00:00.000Z", { status: "running" }), false);
   assert.equal(old("2026-11-01T03:00:00.000Z", { requiresAttention: true }), false);
+});
+
+test("project filters combine state with the time of the last prompt", () => {
+  const cards = projectCards([
+    row("a", "2026-12-24T03:00:00.000Z", { status: "running" }, "running"),
+    row("b", "2026-12-20T03:00:00.000Z", { requiresAttention: true }, "unread"),
+    row("c", "2026-12-24T03:00:00.000Z", { archivedAt: "2026-12-24T04:00:00.000Z" }, "archived"),
+    row("d", "2026-12-01T03:00:00.000Z", {}, "idle"),
+  ]);
+  const names = (...args: [Parameters<typeof filterProjects>[1], "state"?]) => filterProjects(cards, args[0], TODAY, args[1]).map((card) => card.name).sort();
+  assert.deepEqual(names({ state: null, period: null }).length, 4);
+  assert.deepEqual(names({ state: "attention", period: null }), ["unread"]);
+  assert.deepEqual(names({ state: "running", period: null }), ["running"]);
+  assert.deepEqual(names({ state: "open", period: null }), ["idle", "running", "unread"]);
+  assert.deepEqual(names({ state: "open", period: "7d" }), ["running", "unread"]);
+  assert.deepEqual(names({ state: "attention", period: "today" }), []);
+  assert.deepEqual(names({ state: "attention", period: "today" }, "state"), ["archived", "running"]);
 });

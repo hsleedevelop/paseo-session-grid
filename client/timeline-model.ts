@@ -156,6 +156,8 @@ export interface TimelineFilters {
 export type Facet = "host" | "project" | "provider" | "state" | "session" | "background" | "date";
 
 const PERIOD_DAYS: Record<Period, number> = { today: 1, "7d": 7, "30d": 30 };
+/** The first day of a period that ends today. */
+const periodStart = (today: string, period: Period) => shiftDay(today, 1 - PERIOD_DAYS[period]);
 const ATTENTION: readonly SessionState[] = ["waiting", "error", "finished"];
 
 export function inState(row: SessionRow, filter: StateFilter): boolean {
@@ -169,7 +171,7 @@ export function inState(row: SessionRow, filter: StateFilter): boolean {
  */
 export function filterRows(rows: readonly SessionRow[], filters: TimelineFilters, today: string, except?: Facet): SessionRow[] {
   const { host, project, provider, state, session, showBackground, period, day } = filters;
-  const from = period === null ? null : shiftDay(today, 1 - PERIOD_DAYS[period]);
+  const from = period === null ? null : periodStart(today, period);
   return rows.filter((row) => {
     if (except !== "host" && host !== null && row.hostId !== host) return false;
     if (except !== "project" && project !== null && row.project !== project) return false;
@@ -215,7 +217,43 @@ export interface ProjectCard {
 
 export const needsAttention = (card: ProjectCard) => ATTENTION.some((state) => card.counts.has(state));
 
-/** One card per project name, those that need attention first, then by latest session. */
+export type ProjectSort = "attention" | "recent" | "name" | "sessions";
+
+const byLatest = (a: ProjectCard, b: ProjectCard) => Date.parse(b.at) - Date.parse(a.at) || a.name.localeCompare(b.name);
+const PROJECT_ORDER: Record<ProjectSort, (a: ProjectCard, b: ProjectCard) => number> = {
+  attention: (a, b) => Number(needsAttention(b)) - Number(needsAttention(a)) || byLatest(a, b),
+  recent: byLatest,
+  name: (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }),
+  sessions: (a, b) => b.sessions - a.sessions || byLatest(a, b),
+};
+
+export function sortProjects(cards: readonly ProjectCard[], sort: ProjectSort): ProjectCard[] {
+  return [...cards].sort(PROJECT_ORDER[sort]);
+}
+
+export type ProjectState = "attention" | "running" | "open";
+
+export interface ProjectFilters {
+  /** `open`: the project has a session that is not archived. */
+  state: ProjectState | null;
+  /** When the project was last prompted. */
+  period: Period | null;
+}
+
+export function inProjectState(card: ProjectCard, state: ProjectState): boolean {
+  if (state === "attention") return needsAttention(card);
+  return state === "running" ? card.counts.has("running") : card.sessions > (card.counts.get("archived") ?? 0);
+}
+
+/** Cards that pass every filter but `except`, whose control counts within the rest. */
+export function filterProjects(cards: readonly ProjectCard[], { state, period }: ProjectFilters, today: string, except?: "state"): ProjectCard[] {
+  return cards.filter(
+    (card) =>
+      (except === "state" || state === null || inProjectState(card, state)) && (period === null || dayKey(card.at) >= periodStart(today, period)),
+  );
+}
+
+/** One card per project name. */
 export function projectCards(rows: readonly SessionRow[]): ProjectCard[] {
   const projects = new Map<string, SessionRow[]>();
   for (const row of [...rows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.key.localeCompare(b.key))) {
@@ -224,7 +262,7 @@ export function projectCards(rows: readonly SessionRow[]): ProjectCard[] {
     else projects.set(row.project, [row]);
   }
   const workspaceOf = (row: SessionRow) => (row.workspaceId === null ? row.key : `${row.hostId}/${row.workspaceId}`);
-  const cards = [...projects].map(([name, sessions]): ProjectCard => {
+  return [...projects].map(([name, sessions]): ProjectCard => {
     const recent = new Map<string, SessionRow>();
     for (const row of sessions) if (!row.sub && !recent.has(workspaceOf(row))) recent.set(workspaceOf(row), row);
     return {
@@ -237,14 +275,11 @@ export function projectCards(rows: readonly SessionRow[]): ProjectCard[] {
       recent: [...recent.values()].slice(0, RECENT_SESSIONS),
     };
   });
-  return cards.sort(
-    (a, b) => Number(needsAttention(b)) - Number(needsAttention(a)) || Date.parse(b.at) - Date.parse(a.at) || a.name.localeCompare(b.name),
-  );
 }
 
 /** No session in the last 30 days, and nothing running or waiting for the user. */
 export function isOldProject(card: ProjectCard, today: string): boolean {
-  return dayKey(card.at) < shiftDay(today, 1 - PERIOD_DAYS["30d"]) && !CARD_STATES.some((state) => card.counts.has(state));
+  return dayKey(card.at) < periodStart(today, "30d") && !CARD_STATES.some((state) => card.counts.has(state));
 }
 
 export type TimelineItem =

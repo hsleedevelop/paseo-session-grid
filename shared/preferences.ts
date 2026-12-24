@@ -43,3 +43,15 @@ export const TIMELINE_PREFERENCES = defineSettings({
     period: choice(["today", "7d", "30d"]),
   }),
 });
+
+/** The project cards' last filters and order, kept on each device. The host is the grid's own choice. */
+export const PROJECTS_PREFERENCES = defineSettings({
+  id: "projects-preferences",
+  scope: "device",
+  version: 1,
+  schema: z.object({
+    state: choice(["attention", "running", "open"]),
+    period: choice(["today", "7d", "30d"]),
+    sort: z.enum(["attention", "recent", "name", "sessions"]).catch("attention"),
+  }),
+});

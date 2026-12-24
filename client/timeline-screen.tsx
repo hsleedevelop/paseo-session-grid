@@ -8,7 +8,7 @@ import { TIMELINE_PREFERENCES } from "../shared/preferences";
 import { Chip } from "./chip";
 import { clockTime, matchesQuery, SESSION_LABEL } from "./filters";
 import { projectColor, withAlpha } from "./palette";
-import { SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
+import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import { TimelineCalendar } from "./timeline-calendar";
 import {
   countBy,
@@ -42,8 +42,6 @@ const DEFAULTS: Preferences = {
 
 const STATES: readonly StateFilter[] = ["attention", "open", "archived"];
 const STATE_FILTER_LABEL: Record<StateFilter, string> = { attention: "Needs attention", open: "Not archived", archived: "Archived" };
-const PERIODS: readonly Period[] = ["today", "7d", "30d"];
-const PERIOD_LABEL: Record<Period, string> = { today: "Today", "7d": "7 days", "30d": "30 days" };
 /** Projects shown before "more". */
 const TOP_PROJECTS = 8;
 const SIDE_WIDTH = 290;

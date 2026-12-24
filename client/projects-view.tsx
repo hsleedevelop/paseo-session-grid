@@ -3,13 +3,36 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import type { z } from "zod";
+import { PROJECTS_PREFERENCES } from "../shared/preferences";
 import { Chip } from "./chip";
 import { clockTime, matchesQuery } from "./filters";
 import { projectColor, withAlpha } from "./palette";
-import { SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
+import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import type { TimelineTarget } from "./timeline-screen";
-import { CARD_STATES, dayKey, isOldProject, projectCards, workspaceLabel, type ProjectCard } from "./timeline-model";
+import {
+  CARD_STATES,
+  dayKey,
+  filterProjects,
+  inProjectState,
+  isOldProject,
+  projectCards,
+  sortProjects,
+  workspaceLabel,
+  type ProjectCard,
+  type ProjectSort,
+  type ProjectState,
+} from "./timeline-model";
+import { useDevicePreferences } from "./use-device-preferences";
 import { useLiveSessions } from "./use-live-sessions";
+
+type Preferences = z.infer<typeof PROJECTS_PREFERENCES.schema>;
+const DEFAULTS: Preferences = { state: null, period: null, sort: "attention" };
+
+const STATES: readonly ProjectState[] = ["attention", "running", "open"];
+const STATE_FILTER_LABEL: Record<ProjectState, string> = { attention: "Needs attention", running: "Running", open: "Not archived" };
+const SORTS: readonly ProjectSort[] = ["attention", "recent", "name", "sessions"];
+const SORT_LABEL: Record<ProjectSort, string> = { attention: "Attention first", recent: "Recent", name: "Name", sessions: "Most sessions" };
 
 const CARD_MIN_WIDTH = 280;
 const GAP = 12;
@@ -45,6 +68,7 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
+  const [prefs, setPrefs] = useDevicePreferences(PROJECTS_PREFERENCES, DEFAULTS);
   const [query, setQuery] = useState("");
   const [showOlder, setShowOlder] = useState(false);
   const [width, setWidth] = useState(0);
@@ -54,38 +78,43 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
 
   // Background sessions are hidden in the timeline a card opens, so they are not counted here.
   const foreground = useMemo(() => rows.filter((row) => !row.background), [rows]);
-  const { cards, projectCounts, total } = useMemo(() => {
-    const names = new Map<string, Set<string>>();
-    for (const row of foreground) names.set(row.hostId, (names.get(row.hostId) ?? new Set()).add(row.project));
-    return {
-      cards: projectCards(host === null ? foreground : foreground.filter((row) => row.hostId === host)),
-      projectCounts: new Map([...names].map(([hostId, projects]) => [hostId, projects.size])),
-      total: new Set(foreground.map((row) => row.project)).size,
-    };
-  }, [foreground, host]);
-
   const trimmed = query.trim();
-  // The search picks cards; a card's numbers stay those of the whole project.
-  const found = useMemo(() => {
-    if (trimmed === "") return cards;
-    const names = new Set(
-      foreground
-        .filter((row) => (host === null || row.hostId === host) && matchesQuery(trimmed, [row.project, row.title, row.workspace, row.branch]))
-        .map((row) => row.project),
-    );
-    return cards.filter((card) => names.has(card.name));
-  }, [cards, foreground, host, trimmed]);
+  /** Each host's cards that match the search, and those of all hosts under null. */
+  const searched = useMemo(() => {
+    const cardsOf = (hostId: string | null) => {
+      const own = hostId === null ? foreground : foreground.filter((row) => row.hostId === hostId);
+      const cards = projectCards(own);
+      if (trimmed === "") return cards;
+      // The search picks cards; a card's numbers stay those of the whole project.
+      const names = new Set(
+        own.filter((row) => matchesQuery(trimmed, [row.project, row.title, row.workspace, row.branch])).map((row) => row.project),
+      );
+      return cards.filter((card) => names.has(card.name));
+    };
+    return new Map([null, ...new Set(foreground.map((row) => row.hostId))].map((hostId) => [hostId, cardsOf(hostId)] as const));
+  }, [foreground, trimmed]);
+  const listedHost = (hostId: string) => searched.has(hostId);
+  const countOn = (hostId: string | null) => filterProjects(searched.get(hostId) ?? [], prefs, today).length;
+  const inHost = searched.get(host) ?? [];
+  const forState = filterProjects(inHost, prefs, today, "state");
+  const found = useMemo(() => sortProjects(filterProjects(searched.get(host) ?? [], prefs, today), prefs.sort), [searched, host, prefs, today]);
+  const narrowed = trimmed !== "" || prefs.state !== null || prefs.period !== null;
+  const clear = () => {
+    setQuery("");
+    setPrefs({ state: null, period: null });
+    onHost(null);
+  };
 
   const columns = layout.compact ? 1 : Math.max(1, Math.floor((width - GAP) / (CARD_MIN_WIDTH + GAP)));
   const items = useMemo((): Row[] => {
-    if (trimmed !== "") return chunk(found, columns);
+    if (narrowed) return chunk(found, columns);
     const older = found.filter((card) => isOldProject(card, today));
     return [
       ...chunk(found.filter((card) => !isOldProject(card, today)), columns),
       ...(older.length ? [{ type: "older" as const, key: "older", count: older.length }] : []),
       ...(showOlder ? chunk(older, columns) : []),
     ];
-  }, [found, columns, trimmed, today, showOlder]);
+  }, [found, columns, narrowed, today, showOlder]);
 
   const action = (label: string, icon: string, onPress: () => void) => (
     <Chip theme={theme} label={label} leading={<Icon name={icon} size={13} color={colors.accent} />} selected={false} onPress={onPress} />
@@ -95,16 +124,16 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
       <View style={{ paddingHorizontal: 12, paddingTop: 12, paddingBottom: 8, gap: 8 }}>
         <View style={filterRow}>
-          <Chip theme={theme} label="All" count={total} selected={host === null} onPress={() => onHost(null)} />
+          <Chip theme={theme} label="All" count={countOn(null)} selected={host === null} onPress={() => onHost(null)} />
           {hosts.map(({ serverId, label, status }) => (
             <Chip
               key={serverId}
               theme={theme}
               label={status === "online" ? label : `${label} (${status})`}
-              count={projectCounts.get(serverId)}
+              count={status === "online" || listedHost(serverId) ? countOn(serverId) : undefined}
               dotColor={status !== "online" || errors.has(serverId) ? colors.statusDanger : colors.statusSuccess}
               selected={host === serverId}
-              disabled={status !== "online" && !projectCounts.has(serverId) && host !== serverId}
+              disabled={status !== "online" && !listedHost(serverId) && host !== serverId}
               onPress={() => onHost(serverId)}
             />
           ))}
@@ -114,31 +143,63 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
             {action("Show Grid", "LayoutGrid", onShowGrid)}
           </View>
         </View>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search projects, titles, workspaces, branches…"
-          placeholderTextColor={colors.foregroundMuted}
-          accessibilityLabel="Search projects"
-          autoCorrect={false}
-          autoCapitalize="none"
-          style={{
-            color: colors.foreground,
-            backgroundColor: colors.surface1,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 14,
-            paddingHorizontal: 12,
-            paddingVertical: 5,
-            fontSize: 12,
-          }}
-        />
+        <View style={filterRow}>
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search projects, titles, workspaces, branches…"
+            placeholderTextColor={colors.foregroundMuted}
+            accessibilityLabel="Search projects"
+            autoCorrect={false}
+            autoCapitalize="none"
+            style={{
+              flexGrow: 1,
+              flexBasis: layout.compact ? "100%" : 220,
+              color: colors.foreground,
+              backgroundColor: colors.surface1,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: 14,
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+              fontSize: 12,
+            }}
+          />
+          <Chip theme={theme} label="Any time" selected={prefs.period === null} onPress={() => setPrefs({ period: null })} />
+          {PERIODS.map((period) => (
+            <Chip key={period} theme={theme} label={PERIOD_LABEL[period]} selected={prefs.period === period} onPress={() => setPrefs({ period })} />
+          ))}
+        </View>
+        <View style={filterRow}>
+          <Chip theme={theme} label="All" count={forState.length} selected={prefs.state === null} onPress={() => setPrefs({ state: null })} />
+          {STATES.map((state) => {
+            const tint = state === "attention" ? colors.statusWarning : state === "running" ? stateColor(theme, "running") : undefined;
+            return (
+              <Chip
+                key={state}
+                theme={theme}
+                label={STATE_FILTER_LABEL[state]}
+                count={forState.filter((card) => inProjectState(card, state)).length}
+                tint={tint}
+                dotColor={tint}
+                selected={prefs.state === state}
+                onPress={() => setPrefs({ state })}
+              />
+            );
+          })}
+          <View style={{ width: 1, height: 18, backgroundColor: colors.border, marginHorizontal: 2 }} />
+          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>Sort</Text>
+          {SORTS.map((sort) => (
+            <Chip key={sort} theme={theme} label={SORT_LABEL[sort]} selected={prefs.sort === sort} onPress={() => setPrefs({ sort })} />
+          ))}
+          {narrowed || host !== null ? action("Clear filters", "X", clear) : null}
+        </View>
         <SessionNotices theme={theme} sessions={sessions} host={host} />
       </View>
       <View style={{ flex: 1 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
         {items.length === 0 ? (
           <Text style={{ color: colors.foregroundMuted, fontSize: 12, padding: 24, textAlign: "center" }}>
-            {loading ? "Loading projects…" : trimmed ? `No projects match "${trimmed}".` : onlineHostIds.length ? "No projects with sessions yet." : "No host is connected."}
+            {loading ? "Loading projects…" : narrowed ? "No projects match these filters." : onlineHostIds.length ? "No projects with sessions yet." : "No host is connected."}
           </Text>
         ) : width > 0 ? (
           <FlatList
