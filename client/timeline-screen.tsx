@@ -9,6 +9,7 @@ import { Chip } from "./chip";
 import { clockTime, matchesQuery, SESSION_LABEL } from "./filters";
 import { projectColor, withAlpha } from "./palette";
 import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
+import { StatusRing } from "./tile";
 import { TimelineCalendar } from "./timeline-calendar";
 import {
   countBy,
@@ -371,13 +372,14 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
   );
 }
 
-/** One session on the rail: its time, a dot in its status color, and what it was about. */
+/** One session on the rail: its time, a dot in its status color that moves while it runs or waits, and what it was about. */
 function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean; hostLabel: string | null; onOpen?: () => void }) {
   const { theme, row, last, hostLabel, onOpen } = props;
   const { colors } = theme;
   const color = projectColor(row.project);
   const tone = stateColor(theme, row.state);
   const archived = row.state === "archived";
+  const motion = row.state === "running" ? "spin" : row.state === "waiting" ? "pulse" : null;
   const startedDay = dayKey(row.createdAt);
   const workspace = workspaceLabel(row);
   const title = row.title || "Untitled session";
@@ -403,26 +405,34 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
       <Text style={{ width: TIME_WIDTH, paddingTop: 8, color: colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{clockTime(row.at)}</Text>
       <View style={{ width: 18, alignItems: "center" }}>
         <View style={{ position: "absolute", top: 0, bottom: last ? undefined : 0, height: last ? 16 : undefined, width: 1, backgroundColor: colors.border }} />
-        <View
-          style={{
-            marginTop: 11,
-            width: 10,
-            height: 10,
-            borderRadius: 5,
-            borderWidth: 2,
-            borderColor: tone,
-            backgroundColor: archived ? colors.surface0 : tone,
-          }}
-        />
+        {motion ? (
+          // The ring is see-through, so the background keeps the rail out of it.
+          <View style={{ marginTop: 9, borderRadius: 7, backgroundColor: colors.surface0 }}>
+            <StatusRing color={tone} filled={row.state === "running"} motion={motion} />
+          </View>
+        ) : (
+          <View
+            style={{
+              marginTop: 11,
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              borderWidth: 2,
+              borderColor: tone,
+              backgroundColor: archived ? colors.surface0 : tone,
+            }}
+          />
+        )}
       </View>
       <View style={{ flex: 1, paddingVertical: 7, paddingHorizontal: 8, gap: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <ProviderIcon provider={row.provider} size={13} color={colors.foregroundMuted} />
-          <Text style={{ flex: 1, color: archived ? colors.foregroundMuted : colors.foreground, fontSize: 13 }} numberOfLines={1}>
+          {/* Shrinks but does not grow, so the state stays next to the title and a long title cannot push it out. */}
+          <Text style={{ flexShrink: 1, minWidth: 0, color: archived ? colors.foregroundMuted : colors.foreground, fontSize: 13 }} numberOfLines={1}>
             {title}
           </Text>
           {row.state === "open" ? null : (
-            <Text style={{ color: tone, fontSize: 11, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>
+            <Text style={{ flexShrink: 0, color: tone, fontSize: 11, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>
               {STATE_LABEL[row.state]}
             </Text>
           )}
