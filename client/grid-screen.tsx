@@ -40,10 +40,13 @@ import { LobbyFloorView } from "./lobby-floor-view";
 import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
 import { TerminalTile } from "./terminal-tile";
+import { PinboardView } from "./pinboard-view";
+import { PinsProvider } from "./pins";
 import { ProjectsView } from "./projects-view";
 import { TILE_MIN_WIDTH } from "./tile";
 import { TimelineView, type TimelineTarget } from "./timeline-screen";
 import { useAppActive } from "./use-app-active";
+import { useNow } from "./use-now";
 import { useConversationSearch } from "./use-conversation-search";
 import { showView, useGridPreferences, type GridPreferences, type GridViewName } from "./use-grid-preferences";
 import { useScreenStates } from "./terminal-screen-state";
@@ -64,18 +67,6 @@ function countByHost(refs: readonly { hostId: string }[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const ref of refs) counts.set(ref.hostId, (counts.get(ref.hostId) ?? 0) + 1);
   return counts;
-}
-
-/** Wall clock for elapsed times; ticks only when a tile shows them. */
-function useNow(enabled: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!enabled) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 5_000);
-    return () => clearInterval(timer);
-  }, [enabled]);
-  return now;
 }
 
 /** Splits items into rows of `columns` tiles, with a header row before each group when grouping. */
@@ -104,6 +95,14 @@ function buildRows(
 const filterRow = { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" } as const;
 
 export function GridScreen(props: PluginScreenProps) {
+  return (
+    <PinsProvider>
+      <SessionScreen {...props} />
+    </PinsProvider>
+  );
+}
+
+function SessionScreen(props: PluginScreenProps) {
   const { theme, layout, navigation, params, host, openScreen } = props;
   const { colors } = theme;
   const hosts = useHosts();
@@ -123,7 +122,7 @@ export function GridScreen(props: PluginScreenProps) {
       gridOffset.current = 0;
       setPrefs({ status: statusParam as RadioStatus, kind: null, session: null, provider: null, ...showView("grid") });
     }
-    if (viewParam === "grid" || viewParam === "projects" || viewParam === "timeline") {
+    if (viewParam === "grid" || viewParam === "projects" || viewParam === "timeline" || viewParam === "pinboard") {
       setTimelineTarget(null);
       setPrefs(showView(viewParam));
     }
@@ -226,7 +225,7 @@ export function GridScreen(props: PluginScreenProps) {
             onPress={() => setPrefs({ host: host.serverId })}
           />
         ))}
-        <View style={[filterRow, { marginLeft: "auto" }]}>
+        <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
           {lobby ? (
             <>
               <Chip theme={theme} label="Rooms" selected={lobbyLayout === "rooms"} onPress={() => setPrefs({ lobbyLayout: "rooms" })} />
@@ -243,6 +242,13 @@ export function GridScreen(props: PluginScreenProps) {
               onPress={() => openScreen(nextWaitingScreen())}
             />
           ) : null}
+          <Chip
+            theme={theme}
+            label="Pinboard"
+            leading={<Icon name="Pin" size={13} color={colors.accent} />}
+            selected={false}
+            onPress={() => openView("pinboard")}
+          />
           <Chip
             theme={theme}
             label="Projects"
@@ -382,6 +388,7 @@ export function GridScreen(props: PluginScreenProps) {
         target={timelineTarget}
         onShowGrid={() => openView("grid")}
         onShowProjects={() => openView("projects")}
+        onShowPinboard={() => openView("pinboard")}
       />
     );
   }
@@ -394,6 +401,23 @@ export function GridScreen(props: PluginScreenProps) {
         onHost={(serverId) => setPrefs({ host: serverId })}
         onOpen={(target) => openView("timeline", target)}
         onShowGrid={() => openView("grid")}
+        onShowTimeline={() => openView("timeline")}
+        onShowPinboard={() => openView("pinboard")}
+      />
+    );
+  }
+  if (prefs.pinboard) {
+    return (
+      <PinboardView
+        theme={theme}
+        layout={layout}
+        navigation={navigation}
+        host={host}
+        density={prefs.density}
+        live={live}
+        appActive={appActive}
+        onShowGrid={() => openView("grid")}
+        onShowProjects={() => openView("projects")}
         onShowTimeline={() => openView("timeline")}
       />
     );

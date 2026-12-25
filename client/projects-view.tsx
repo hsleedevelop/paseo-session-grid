@@ -61,10 +61,11 @@ interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout"> 
   onOpen: (target: TimelineTarget) => void;
   onShowGrid: () => void;
   onShowTimeline: () => void;
+  onShowPinboard: () => void;
 }
 
 /** One card per project on every host, from the same sessions as the timeline. */
-export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onShowGrid, onShowTimeline }: ProjectsViewProps) {
+export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
@@ -137,8 +138,9 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
               onPress={() => onHost(serverId)}
             />
           ))}
-          <View style={[filterRow, { marginLeft: "auto" }]}>
+          <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
             {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
+            {action("Pinboard", "Pin", onShowPinboard)}
             {action("Timeline", "CalendarClock", onShowTimeline)}
             {action("Show Grid", "LayoutGrid", onShowGrid)}
           </View>

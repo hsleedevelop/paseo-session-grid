@@ -27,6 +27,8 @@ import {
 } from "./lobby-flavor";
 import { roomDesks, roomLoungeSpots, roomPoint, roomSize } from "./lobby-room-art";
 import { statusColor, withAlpha } from "./palette";
+import { agentPinKey } from "./pins-model";
+import { PinButton, PinnableSeat, useSeatName } from "./pins";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
 type Navigation = PluginScreenProps["navigation"];
@@ -96,6 +98,8 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
     lastActivityAt: snapshot.lastActivityAt,
   }));
   const workspace = useWorkspace(details?.workspace ?? "", snapshot => snapshot.branch ?? snapshot.title ?? snapshot.name);
+  const pinKey = agentPinKey(agent.hostId, agent.id);
+  const name = useSeatName(pinKey, details?.title ?? "");
   if (!details) return null;
   const dimmed = !matching.has(agent.key);
   const { title, lastActivityAt } = details;
@@ -108,16 +112,19 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
 
   if (!spot) {
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
-        style={({ pressed }) => [styles.overflowSeat, {
-          borderColor: theme.colors.border, opacity: dimmed ? 0.35 : 1,
-          backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : theme.colors.surface1,
-        }]}>
-        <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}>{title}</Text>
-        <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>
-          {subagents.length > 0 ? `${STATUS_LABEL[status]} · +${subagents.length}` : STATUS_LABEL[status]}
-        </Text>
-      </Pressable>
+      <View style={styles.overflowRow}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
+          style={({ pressed }) => [styles.overflowSeat, {
+            borderColor: theme.colors.border, opacity: dimmed ? 0.35 : 1,
+            backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : theme.colors.surface1,
+          }]}>
+          <Text numberOfLines={1} style={{ flex: 1, color: theme.colors.foreground, fontSize: 12 }}>{title}</Text>
+          <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>
+            {subagents.length > 0 ? `${STATUS_LABEL[status]} · +${subagents.length}` : STATUS_LABEL[status]}
+          </Text>
+        </Pressable>
+        <PinButton theme={theme} pinKey={pinKey} title={title} />
+      </View>
     );
   }
 
@@ -155,10 +162,10 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
 
   if (spot.zone === "desk") {
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
+      <PinnableSeat theme={theme} pinKey={pinKey} title={title} label={`Open agent ${label}`} disabled={!navigation} onPress={press}
         hitSlop={compactSeat ? 8 : 4}
-        style={({ pressed }) => [styles.seat, {
-          left: (point.x - 24) * scale, top: (point.y - 48) * scale, width: 48 * scale, height: 52 * scale,
+        style={[styles.seat, { left: (point.x - 24) * scale, top: (point.y - 48) * scale, width: 48 * scale, height: 52 * scale }]}
+        pressStyle={(pressed) => [styles.seatPress, {
           opacity: dimmed ? 0.35 : 1,
           backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : "transparent",
         }]}>
@@ -180,14 +187,14 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
         </View>
         <View pointerEvents="none" style={[styles.bubbleWrap, { width: 94 * scale, left: -23 * scale, bottom: 52 * scale + 1 }]}>
           <View style={[styles.bubble, { borderLeftColor: accentBar }]}>
-            <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{title}</Text>
+            <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{name}</Text>
             {compactSeat ? null : (
               <Text numberOfLines={1} style={{ color: subtitleColor, fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{subtitle}</Text>
             )}
           </View>
           <View style={styles.bubbleTail} />
         </View>
-      </Pressable>
+      </PinnableSeat>
     );
   }
 
@@ -195,10 +202,10 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
   const seatW = Math.max(24, spriteInfo.w + 8);
   const seatH = spriteInfo.h + 8;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!navigation} onPress={press}
+    <PinnableSeat theme={theme} pinKey={pinKey} title={title} label={`Open agent ${label}`} disabled={!navigation} onPress={press}
       hitSlop={compactSeat ? 8 : 4}
-      style={({ pressed }) => [styles.seat, {
-        left: (point.x - seatW / 2) * scale, top: (point.y - seatH + 4) * scale, width: seatW * scale, height: seatH * scale,
+      style={[styles.seat, { left: (point.x - seatW / 2) * scale, top: (point.y - seatH + 4) * scale, width: seatW * scale, height: seatH * scale }]}
+      pressStyle={(pressed) => [styles.seatPress, {
         opacity: dimmed ? 0.35 : 1,
         backgroundColor: pressed ? withAlpha(theme.colors.accent, 0.15) : "transparent",
       }]}>
@@ -211,14 +218,14 @@ const RoomSeat = memo(function RoomSeat({ agent, status, spot, scale, theme, mat
       </View>
       <View pointerEvents="none" style={[styles.bubbleWrap, { width: 94 * scale, left: (seatW / 2 - 47) * scale, bottom: seatH * scale + 3 * scale }]}>
         <View style={[styles.bubble, { borderLeftColor: accentBar }]}>
-          <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{title}</Text>
+          <Text numberOfLines={1} style={[styles.name, { fontSize: Math.max(8, 10 * scale) }]}>{name}</Text>
           {compactSeat ? null : (
             <Text numberOfLines={1} style={{ color: subtitleColor, fontSize: Math.max(8, 9 * scale), lineHeight: Math.max(10, 11 * scale) }}>{subtitle}</Text>
           )}
         </View>
         <View style={styles.bubbleTail} />
       </View>
-    </Pressable>
+    </PinnableSeat>
   );
 });
 
@@ -303,7 +310,8 @@ const styles = StyleSheet.create({
   heading: { fontSize: 13, fontWeight: "700" },
   subtitle: { fontSize: 11, marginTop: 2 },
   viewport: { backgroundColor: "#141b2b" },
-  seat: { position: "absolute", borderRadius: 4 },
+  seat: { position: "absolute" },
+  seatPress: { flex: 1, borderRadius: 4 },
   emote: { position: "absolute" },
   bubbleWrap: { position: "absolute", alignItems: "center" },
   bubble: {
@@ -316,5 +324,6 @@ const styles = StyleSheet.create({
   },
   name: { maxWidth: "100%", color: "#1c2630", fontWeight: "700" },
   overflow: { gap: 6, padding: 10 },
-  overflowSeat: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 4, padding: 8, minHeight: 40 },
+  overflowRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  overflowSeat: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 4, padding: 8, minHeight: 40 },
 });

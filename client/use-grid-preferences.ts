@@ -17,15 +17,16 @@ const DEFAULTS: GridPreferences = {
   density: "standard",
   timeline: false,
   projects: false,
+  pinboard: false,
   lobby: false,
   lobbyLayout: "rooms",
 };
 
-export type GridViewName = "grid" | "lobby" | "projects" | "timeline";
+export type GridViewName = "grid" | "lobby" | "projects" | "timeline" | "pinboard";
 
 /** The choices that show one view and leave the others. */
-export function showView(view: GridViewName): Pick<GridPreferences, "timeline" | "projects" | "lobby"> {
-  return { timeline: view === "timeline", projects: view === "projects", lobby: view === "lobby" };
+export function showView(view: GridViewName): Pick<GridPreferences, "timeline" | "projects" | "pinboard" | "lobby"> {
+  return { timeline: view === "timeline", projects: view === "projects", pinboard: view === "pinboard", lobby: view === "lobby" };
 }
 
 /** Grid choices kept per device. */

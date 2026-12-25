@@ -9,6 +9,7 @@ import { Chip } from "./chip";
 import { clockTime, matchesQuery, SESSION_LABEL } from "./filters";
 import { projectColor, withAlpha } from "./palette";
 import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
+import { PinButton } from "./pins";
 import { StatusRing } from "./tile";
 import { TimelineCalendar } from "./timeline-calendar";
 import {
@@ -72,10 +73,11 @@ interface TimelineViewProps extends Pick<PluginScreenProps, "theme" | "layout" |
   target: TimelineTarget | null;
   onShowGrid: () => void;
   onShowProjects: () => void;
+  onShowPinboard: () => void;
 }
 
 /** Every session on every host, archived ones included, by the time it was last prompted. */
-export function TimelineView({ theme, layout, navigation, target, onShowGrid, onShowProjects }: TimelineViewProps) {
+export function TimelineView({ theme, layout, navigation, target, onShowGrid, onShowProjects, onShowPinboard }: TimelineViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
@@ -220,8 +222,9 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
             onPress={() => setPrefs({ host: serverId })}
           />
         ))}
-        <View style={[filterRow, { marginLeft: "auto" }]}>
+        <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
           {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
+          {action("Pinboard", "Pin", onShowPinboard)}
           {action("Projects", "Folder", onShowProjects)}
           {action("Show Grid", "LayoutGrid", onShowGrid)}
         </View>
@@ -389,60 +392,67 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
     startedDay === dayKey(row.at) ? null : `started ${dayDate(startedDay).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
   ].filter(Boolean);
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}`}
-      accessibilityHint="Opens this session"
-      disabled={!onOpen}
-      onPress={onOpen}
-      // RN Web adds `hovered` to the press state; native platforms leave it out.
-      style={(state) => ({
-        flexDirection: "row",
-        borderRadius: 8,
-        backgroundColor: state.pressed || (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent",
-      })}
-    >
-      <Text style={{ width: TIME_WIDTH, paddingTop: 8, color: colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{clockTime(row.at)}</Text>
-      <View style={{ width: 18, alignItems: "center" }}>
-        <View style={{ position: "absolute", top: 0, bottom: last ? undefined : 0, height: last ? 16 : undefined, width: 1, backgroundColor: colors.border }} />
-        {motion ? (
-          // The ring is see-through, so the background keeps the rail out of it.
-          <View style={{ marginTop: 9, borderRadius: 7, backgroundColor: colors.surface0 }}>
-            <StatusRing color={tone} filled={row.state === "running"} motion={motion} />
-          </View>
-        ) : (
-          <View
-            style={{
-              marginTop: 11,
-              width: 10,
-              height: 10,
-              borderRadius: 5,
-              borderWidth: 2,
-              borderColor: tone,
-              backgroundColor: archived ? colors.surface0 : tone,
-            }}
-          />
-        )}
-      </View>
-      <View style={{ flex: 1, paddingVertical: 7, paddingHorizontal: 8, gap: 2 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <ProviderIcon provider={row.provider} size={13} color={colors.foregroundMuted} />
-          {/* Shrinks but does not grow, so the state stays next to the title and a long title cannot push it out. */}
-          <Text style={{ flexShrink: 1, minWidth: 0, color: archived ? colors.foregroundMuted : colors.foreground, fontSize: 13 }} numberOfLines={1}>
-            {title}
-          </Text>
-          {row.state === "open" ? null : (
-            <Text style={{ flexShrink: 0, color: tone, fontSize: 11, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>
-              {STATE_LABEL[row.state]}
-            </Text>
+    // The pin is next to the row, not in it: a button inside a button is invalid HTML on web. It leads
+    // the row because the far right is a long way from the title on a wide window.
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <PinButton theme={theme} pinKey={row.key} title={title} quiet />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}`}
+        accessibilityHint="Opens this session"
+        disabled={!onOpen}
+        onPress={onOpen}
+        // RN Web adds `hovered` to the press state; native platforms leave it out.
+        style={(state) => ({
+          flex: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          borderRadius: 8,
+          backgroundColor: state.pressed || (state as { hovered?: boolean }).hovered ? colors.surface1 : "transparent",
+        })}
+      >
+        <Text style={{ width: TIME_WIDTH, paddingTop: 8, color: colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{clockTime(row.at)}</Text>
+        <View style={{ width: 18, alignItems: "center" }}>
+          <View style={{ position: "absolute", top: 0, bottom: last ? undefined : 0, height: last ? 16 : undefined, width: 1, backgroundColor: colors.border }} />
+          {motion ? (
+            // The ring is see-through, so the background keeps the rail out of it.
+            <View style={{ marginTop: 9, borderRadius: 7, backgroundColor: colors.surface0 }}>
+              <StatusRing color={tone} filled={row.state === "running"} motion={motion} />
+            </View>
+          ) : (
+            <View
+              style={{
+                marginTop: 11,
+                width: 10,
+                height: 10,
+                borderRadius: 5,
+                borderWidth: 2,
+                borderColor: tone,
+                backgroundColor: archived ? colors.surface0 : tone,
+              }}
+            />
           )}
         </View>
-        <Text style={{ color: archived ? colors.foregroundMuted : withAlpha(colors.foreground, 0.75), fontSize: 11 }} numberOfLines={1}>
-          <Text style={{ color }}>{row.project}</Text>
-          {workspace ? `  ›  ${workspace}` : ""}
-          {details.length ? `  ·  ${details.join("  ·  ")}` : ""}
-        </Text>
-      </View>
-    </Pressable>
+        <View style={{ flex: 1, paddingVertical: 7, paddingHorizontal: 8, gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <ProviderIcon provider={row.provider} size={13} color={colors.foregroundMuted} />
+            {/* Shrinks but does not grow, so the state stays next to the title and a long title cannot push it out. */}
+            <Text style={{ flexShrink: 1, minWidth: 0, color: archived ? colors.foregroundMuted : colors.foreground, fontSize: 13 }} numberOfLines={1}>
+              {title}
+            </Text>
+            {row.state === "open" ? null : (
+              <Text style={{ flexShrink: 0, color: tone, fontSize: 11, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>
+                {STATE_LABEL[row.state]}
+              </Text>
+            )}
+          </View>
+          <Text style={{ color: archived ? colors.foregroundMuted : withAlpha(colors.foreground, 0.75), fontSize: 11 }} numberOfLines={1}>
+            <Text style={{ color }}>{row.project}</Text>
+            {workspace ? `  ›  ${workspace}` : ""}
+            {details.length ? `  ·  ${details.join("  ·  ")}` : ""}
+          </Text>
+        </View>
+      </Pressable>
+    </View>
   );
 }

@@ -9,6 +9,8 @@ import {
 import { clockTime, type Density } from "./filters";
 import { projectColor, statusColor } from "./palette";
 import { TerminalCloseAction } from "./idle-actions";
+import { terminalPinKey } from "./pins-model";
+import { PinButton } from "./pins";
 import { StatusRing, TileFrame, type Meta, type Pill } from "./tile";
 import { useEffect } from "react";
 import { clearTerminalAttention, terminalKey, useTerminalAttention } from "./use-terminal-attention";
@@ -120,6 +122,7 @@ export function TerminalTile(props: {
       }
       actions={
         <>
+          <PinButton theme={theme} pinKey={terminalPinKey(terminal.hostId, terminal.id)} title={snapshot.title} />
           {workspace ? (
             <RevealAction
               theme={theme}

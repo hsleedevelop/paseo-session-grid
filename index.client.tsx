@@ -47,6 +47,14 @@ export default function contribute(client: PluginClientContext) {
       onSelect: ({ openScreen }) => openScreen({ screenId: "grid", params: { view: "projects", at: String(Date.now()) } }),
     }),
     client.addCommandCenterItem({
+      id: "open-pinboard",
+      title: "Open session pinboard",
+      icon: "Pin",
+      context: "global",
+      keywords: ["pinned sessions", "pins"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: "grid", params: { view: "pinboard", at: String(Date.now()) } }),
+    }),
+    client.addCommandCenterItem({
       id: "open-timeline",
       title: "Open session timeline",
       icon: "CalendarClock",

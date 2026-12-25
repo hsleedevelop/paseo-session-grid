@@ -27,6 +27,8 @@ import {
   waitingActivityText,
 } from "./lobby-flavor";
 import { statusColor } from "./palette";
+import { agentPinKey } from "./pins-model";
+import { PinButton, PinnableSeat, useSeatName } from "./pins";
 import { useAgentTail } from "./use-agent-tail";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
@@ -105,18 +107,22 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, live, nav
   const liveEntry = live.get(liveKey(ref.hostId, ref.id));
   const subagents = liveEntry?.subagents ?? [];
   const press = navigation ? () => navigation.openAgent({ agentId: ref.id, serverId: ref.hostId }) : undefined;
+  const pinKey = agentPinKey(ref.hostId, ref.id);
   const internLabel = subagents.length > 0 ? `${subagents.length} ${subagents.length === 1 ? "intern" : "interns"}` : null;
   const label = [title, STATUS_LABEL[status], internLabel, position?.room, dimmed ? "Outside current filters" : null].filter(Boolean).join(", ");
 
   if (!position) {
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!press} onPress={press}
-        style={[styles.overflowSeat, { borderColor: colors.border, opacity: dimmed ? 0.52 : 1 }]}>
-        <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: 12 }}>{title}</Text>
-        <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>
-          {subagents.length > 0 ? `${STATUS_LABEL[status]} · +${subagents.length}` : STATUS_LABEL[status]}
-        </Text>
-      </Pressable>
+      <View style={styles.overflowItem}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open agent ${label}`} disabled={!press} onPress={press}
+          style={[styles.overflowSeat, { borderColor: colors.border, opacity: dimmed ? 0.52 : 1 }]}>
+          <Text numberOfLines={1} style={{ flex: 1, color: colors.foreground, fontSize: 12 }}>{title}</Text>
+          <Text style={{ color: statusColor(theme, status), fontSize: 11 }}>
+            {subagents.length > 0 ? `${STATUS_LABEL[status]} · +${subagents.length}` : STATUS_LABEL[status]}
+          </Text>
+        </Pressable>
+        <PinButton theme={theme} pinKey={pinKey} title={title} />
+      </View>
     );
   }
 
@@ -136,15 +142,16 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, live, nav
   });
   const showShadow = pose !== "lying" && (position.point[2] ?? 0) === 0;
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Open agent ${label}`}
+    <PinnableSeat
+      theme={theme}
+      pinKey={pinKey}
+      title={title}
+      label={`Open agent ${label}`}
       disabled={!press}
       onPress={press}
       hitSlop={4}
-      style={({ pressed }) => [styles.seat, anchored(tile, position.point, scale), {
-        opacity: dimmed ? 0.42 : pressed ? 0.72 : 1,
-      }]}
+      style={[styles.seat, anchored(tile, position.point, scale)]}
+      pressStyle={(pressed) => ({ opacity: dimmed ? 0.42 : pressed ? 0.72 : 1 })}
     >
       {showShadow ? (
         position.desk ? (
@@ -161,7 +168,7 @@ const LabSeat = memo(function LabSeat({ agent, position, scale, theme, live, nav
       <View pointerEvents="none" style={[styles.emote, position.desk ? null : { top: -7 * scale, right: -8 * scale }]}>
         <LabEmote tile={emote} scale={scale} phase={look} />
       </View>
-    </Pressable>
+    </PinnableSeat>
   );
 });
 
@@ -207,6 +214,7 @@ const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live,
     lastActivityAt: item.lastActivityAt,
   }));
   const activity = useActivity(agent, live, now, position.room, snapshot?.lastActivityAt ?? null);
+  const name = useSeatName(agentPinKey(agent.ref.hostId, agent.ref.id), snapshot?.title ?? "");
   if (!snapshot) return null;
   const pose = lobbyPose(agent.status, {
     atDesk: Boolean(position.desk),
@@ -234,7 +242,7 @@ const LabBubble = memo(function LabBubble({ agent, position, scale, theme, live,
       opacity: dimmed ? 0.42 : 1, transform: [{ translateY: "-100%" }],
     }]}>
       <View style={[styles.bubble, { borderLeftColor: accentBar }]}>
-        <Text numberOfLines={1} style={[styles.bubbleName, { fontSize, lineHeight }]}>{snapshot.title}</Text>
+        <Text numberOfLines={1} style={[styles.bubbleName, { fontSize, lineHeight }]}>{name}</Text>
         {activity ? (
           <Text numberOfLines={1} style={{ fontSize: fontSize - 1, lineHeight: lineHeight - 1, color: activityColor }}>
             {activity}
@@ -341,5 +349,6 @@ const styles = StyleSheet.create({
   bubbleName: { maxWidth: "100%", color: "#1c2630", fontWeight: "700" },
   overflow: { gap: 6, paddingVertical: 8 },
   overflowRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  overflowSeat: { flexDirection: "row", width: 225, maxWidth: "100%", gap: 8, borderWidth: 1, borderRadius: 4, padding: 8 },
+  overflowItem: { flexDirection: "row", alignItems: "center", width: 250, maxWidth: "100%", gap: 6 },
+  overflowSeat: { flex: 1, minWidth: 0, flexDirection: "row", gap: 8, borderWidth: 1, borderRadius: 4, padding: 8 },
 });

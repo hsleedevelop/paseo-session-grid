@@ -3,6 +3,8 @@ import { useAgent, useWorkspace, type AgentRef, type PluginScreenProps } from "@
 import { ProviderIcon } from "@getpaseo/plugin/client/ui";
 import { agentStatusFilter, clockTime, elapsed, STATUS_LABEL, type Density } from "./filters";
 import { projectColor, providerColor, statusColor } from "./palette";
+import { agentPinKey } from "./pins-model";
+import { PinButton } from "./pins";
 import { StatusRing, TileFrame, type Banner, type BodyLine, type Meta, type Pill } from "./tile";
 import { capitalize, modelLabel } from "./tool-detail";
 import { AnswerActions, type OpenRequest } from "./answer-actions";
@@ -175,6 +177,7 @@ export function AgentTile(props: {
       kindIcon="MessageCircle"
       actions={
         <>
+          <PinButton theme={theme} pinKey={agentPinKey(agent.hostId, agent.id)} title={snapshot.title ?? snapshot.provider} />
           {workspace ? (
             <RevealAction
               theme={theme}

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const choice = <T extends string>(values: readonly [T, ...T[]]) => z.enum(values).nullable().catch(null);
 
-/** The grid's last filter, sort, grouping, density and view (grid, lobby, projects or timeline) choices, kept on each device. */
+/** The grid's last filter, sort, grouping, density and view (grid, lobby, projects, timeline or pinboard) choices, kept on each device. */
 export const GRID_PREFERENCES = defineSettings({
   id: "grid-preferences",
   scope: "device",
@@ -23,9 +23,23 @@ export const GRID_PREFERENCES = defineSettings({
     timeline: z.boolean().catch(false),
     /** The project cards, shown in place of the grid or lobby. */
     projects: z.boolean().catch(false),
+    /** The pinned sessions, shown in place of the grid or lobby. */
+    pinboard: z.boolean().catch(false),
     lobby: z.boolean().catch(false),
     lobbyLayout: z.enum(["rooms", "floors"]).catch("rooms"),
   }),
+});
+
+/**
+ * Pinned sessions, newest pin first, kept on each device. Not stored on the session itself: writing
+ * its metadata counts as activity, which would move it in every list sorted by recent use.
+ * No `catch`: an unreadable list must not be replaced by an empty one on the next pin.
+ */
+export const PINNED_SESSIONS = defineSettings({
+  id: "pinned-sessions",
+  scope: "device",
+  version: 1,
+  schema: z.object({ keys: z.array(z.string()).default([]) }),
 });
 
 /** The timeline's last filters, kept on each device. The picked day and the search are not kept. */
