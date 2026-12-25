@@ -1,26 +1,46 @@
-import { useAgents, useSettings, useTerminals, type AgentRef, type PluginScreenProps, type TerminalRef } from "@getpaseo/plugin/client";
-import { FlatList, Icon, ProviderIcon } from "@getpaseo/plugin/client/ui";
+import type { PluginTerminalSnapshot } from "@getpaseo/plugin";
+import { useAgents, useSettings, useTerminals, useWorkspaces, type AgentRef, type PluginScreenProps, type TerminalRef } from "@getpaseo/plugin/client";
+import { FlatList, Icon, ProviderIcon, TextInput } from "@getpaseo/plugin/client/ui";
 import { useRef, useState } from "react";
 import { Text, View, type ViewToken } from "react-native";
+import type { z } from "zod";
+import { PINBOARD_PREFERENCES } from "../shared/preferences";
 import { STALL_SETTINGS } from "../shared/stall";
 import { AgentTile } from "./agent-tile";
 import { AnswerDialog, type OpenRequest } from "./answer-actions";
 import { Chip } from "./chip";
-import type { Density } from "./filters";
+import { KIND_LABEL, matchesQuery, type Density } from "./filters";
 import { projectColor, providerColor } from "./palette";
 import { PinButton, usePins } from "./pins";
-import { agentPinKey, pinItems, terminalPinKey, type PinItem } from "./pins-model";
+import { agentPinKey, filterPins, pinItems, sortPins, terminalPinKey, type PinFacts, type PinItem, type PinSort } from "./pins-model";
 import { SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import { TerminalTile } from "./terminal-tile";
 import { StatusRing, TILE_MIN_WIDTH, TileFrame } from "./tile";
-import type { SessionRow } from "./timeline-model";
+import { useScreenStates } from "./terminal-screen-state";
+import type { SessionRow, SessionState } from "./timeline-model";
 import { modelLabel } from "./tool-detail";
+import { useDevicePreferences } from "./use-device-preferences";
 import type { AgentLiveMap } from "./use-host-agents";
 import { useLiveSessions } from "./use-live-sessions";
 import { useNow } from "./use-now";
+import { terminalHookStatus, useTerminalAttention } from "./use-terminal-attention";
+import { workspaceProject } from "./workspace-project";
 
 type Item = PinItem<AgentRef, TerminalRef>;
+/** A card with what it is filtered, sorted and searched by. */
+type Pin = PinFacts & { item: Item; search: readonly (string | null)[] };
 type Row = { key: string; items: Item[] };
+
+type Preferences = z.infer<typeof PINBOARD_PREFERENCES.schema>;
+const NO_FILTERS = { host: null, kind: null, state: null, project: null };
+const DEFAULTS: Preferences = { ...NO_FILTERS, sort: "pinned" };
+
+const KINDS = ["chat", "terminal"] as const;
+const STATES: readonly SessionState[] = ["waiting", "error", "running", "finished", "open", "archived"];
+/** The words on the grid's cards, where an open session is marked Idle or Closed. */
+const STATE_FILTER_LABEL: Record<SessionState, string> = { ...STATE_LABEL, finished: "Finished", open: "Idle or closed" };
+const SORTS: readonly PinSort[] = ["pinned", "status", "recent", "name"];
+const SORT_LABEL: Record<PinSort, string> = { pinned: "Latest pin", status: "Status", recent: "Recent", name: "Name" };
 
 const filterRow = { flexDirection: "row", flexWrap: "wrap", gap: 6, alignItems: "center" } as const;
 
@@ -33,7 +53,7 @@ interface PinboardViewProps extends Pick<PluginScreenProps, "theme" | "layout" |
   onShowTimeline: () => void;
 }
 
-/** The pinned sessions of every host as the grid's cards, latest pin first, whatever the filters are. */
+/** The pinned sessions of every host as the grid's cards. Its filters are its own, not the grid's. */
 export function PinboardView({
   theme, layout, navigation, host, density, live, appActive, onShowGrid, onShowProjects, onShowTimeline,
 }: PinboardViewProps) {
@@ -62,9 +82,47 @@ export function PinboardView({
   const unreachable = hosts.filter((h) => h.status !== "online" && missing.has(h.serverId));
 
   const hostLabel = (hostId: string) => (hosts.length > 1 ? (hosts.find((h) => h.serverId === hostId)?.label ?? hostId) : null);
+
+  const [prefs, setPrefs] = useDevicePreferences(PINBOARD_PREFERENCES, DEFAULTS);
+  const [query, setQuery] = useState("");
+  const trimmed = query.trim();
+  const terminalFacts = useTerminalFacts(onlineHostIds, pinned);
+  const rowOf = new Map(rows.filter((row) => pinned.has(row.key)).map((row) => [row.key, row]));
+  const pins = items.map((item): Pin => {
+    const hostId = item.kind === "stored" ? item.row.hostId : item.ref.hostId;
+    const label = hosts.find((h) => h.serverId === hostId)?.label ?? null;
+    if (item.kind === "terminal") {
+      const { title = "", project = null, state = null } = terminalFacts.get(item.key) ?? {};
+      return { item, key: item.key, hostId, kind: "terminal", state, project, title, at: null, search: [title, project, label] };
+    }
+    const row = rowOf.get(item.key);
+    const search = row ? [row.title, row.project, row.workspace, row.branch, row.provider, row.model, ...row.labels, label] : [label];
+    return {
+      item, key: item.key, hostId, kind: "chat", search,
+      state: row?.state ?? null, project: row?.project ?? null, title: row?.title ?? "", at: row?.at ?? null,
+    };
+  });
+  // A host that was removed falls back to all.
+  const chosenHost = prefs.host !== null && hosts.some((h) => h.serverId === prefs.host) ? prefs.host : null;
+  const filters = { ...prefs, host: chosenHost };
+  const found = trimmed === "" ? pins : pins.filter((pin) => matchesQuery(trimmed, pin.search));
+  const shown = sortPins(filterPins(found, filters), prefs.sort);
+  const within = {
+    host: filterPins(found, filters, "host"),
+    kind: filterPins(found, filters, "kind"),
+    state: filterPins(found, filters, "state"),
+    project: filterPins(found, filters, "project"),
+  };
+  // From every pin, so a chip does not vanish when another filter empties it.
+  const projects = [...new Set([...pins.map((pin) => pin.project), prefs.project])].filter((name) => name !== null).sort((a, b) => a.localeCompare(b));
+  const filtered = trimmed !== "" || chosenHost !== null || prefs.kind !== null || prefs.state !== null || prefs.project !== null;
+  const clear = () => {
+    setQuery("");
+    setPrefs(NO_FILTERS);
+  };
   const columns = layout.compact ? 1 : Math.max(1, Math.floor((width - 12) / (TILE_MIN_WIDTH + 12)));
-  const cardRows: Row[] = Array.from({ length: Math.ceil(items.length / columns) }, (_, index) => {
-    const slice = items.slice(index * columns, (index + 1) * columns);
+  const cardRows: Row[] = Array.from({ length: Math.ceil(shown.length / columns) }, (_, index) => {
+    const slice = shown.slice(index * columns, (index + 1) * columns).map((pin) => pin.item);
     return { key: slice[0]!.key, items: slice };
   });
 
@@ -77,8 +135,104 @@ export function PinboardView({
   const action = (label: string, icon: string, onPress: () => void) => (
     <Chip theme={theme} label={label} leading={<Icon name={icon} size={13} color={colors.accent} />} selected={false} onPress={onPress} />
   );
+  const divider = <View style={{ width: 1, height: 18, backgroundColor: colors.border, marginHorizontal: 2 }} />;
+  const filterBar = (
+    <>
+      <View style={filterRow}>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search titles, projects, workspaces, branches…"
+          placeholderTextColor={colors.foregroundMuted}
+          accessibilityLabel="Search pinned sessions"
+          autoCorrect={false}
+          autoCapitalize="none"
+          style={{
+            flexGrow: 1,
+            flexBasis: layout.compact ? "100%" : 220,
+            color: colors.foreground,
+            backgroundColor: colors.surface1,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 14,
+            paddingHorizontal: 12,
+            paddingVertical: 5,
+            fontSize: 12,
+          }}
+        />
+        {hosts.length > 1 ? (
+          <>
+            <Chip theme={theme} label="All hosts" count={within.host.length} selected={chosenHost === null} onPress={() => setPrefs({ host: null })} />
+            {hosts.map(({ serverId, label, status: hostStatus }) => (
+              <Chip
+                key={serverId}
+                theme={theme}
+                label={label}
+                count={within.host.filter((pin) => pin.hostId === serverId).length}
+                dotColor={hostStatus === "online" ? colors.statusSuccess : colors.statusDanger}
+                selected={chosenHost === serverId}
+                onPress={() => setPrefs({ host: serverId })}
+              />
+            ))}
+            {divider}
+          </>
+        ) : null}
+        <Chip theme={theme} label="All types" selected={prefs.kind === null} onPress={() => setPrefs({ kind: null })} />
+        {KINDS.map((kind) => (
+          <Chip
+            key={kind}
+            theme={theme}
+            label={KIND_LABEL[kind]}
+            count={within.kind.filter((pin) => pin.kind === kind).length}
+            selected={prefs.kind === kind}
+            onPress={() => setPrefs({ kind })}
+          />
+        ))}
+      </View>
+      <View style={filterRow}>
+        <Chip theme={theme} label="All" count={within.state.length} selected={prefs.state === null} onPress={() => setPrefs({ state: null })} />
+        {STATES.map((state) => (
+          <Chip
+            key={state}
+            theme={theme}
+            label={STATE_FILTER_LABEL[state]}
+            count={within.state.filter((pin) => pin.state === state).length}
+            dotColor={stateColor(theme, state)}
+            tint={stateColor(theme, state)}
+            selected={prefs.state === state}
+            onPress={() => setPrefs({ state })}
+          />
+        ))}
+        {divider}
+        <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>Sort</Text>
+        {SORTS.map((sort) => (
+          <Chip key={sort} theme={theme} label={SORT_LABEL[sort]} selected={prefs.sort === sort} onPress={() => setPrefs({ sort })} />
+        ))}
+        {filtered ? action("Clear filters", "X", clear) : null}
+      </View>
+      {projects.length > 1 || prefs.project !== null ? (
+        <View style={filterRow}>
+          <Chip theme={theme} label="All projects" count={within.project.length} selected={prefs.project === null} onPress={() => setPrefs({ project: null })} />
+          {projects.map((name) => (
+            <Chip
+              key={name}
+              theme={theme}
+              label={name}
+              count={within.project.filter((pin) => pin.project === name).length}
+              dotColor={projectColor(name)}
+              tint={projectColor(name)}
+              selected={prefs.project === name}
+              onPress={() => setPrefs({ project: name })}
+            />
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
   const empty =
-    status === "failed"
+    items.length > 0
+      ? "No pinned sessions match these filters."
+      : status === "failed"
       ? "The pins on this device could not be read."
       : status === "loading" || (keys.length > 0 && loading)
         ? "Loading pinned sessions…"
@@ -93,7 +247,7 @@ export function PinboardView({
           <Icon name="Pin" size={14} color={colors.accent} />
           <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 14, fontWeight: "600" }}>
             Pinboard
-            <Text style={{ color: colors.foregroundMuted, fontWeight: "400" }}>{`  ${items.length}`}</Text>
+            <Text style={{ color: colors.foregroundMuted, fontWeight: "400" }}>{filtered ? `  ${shown.length} of ${items.length}` : `  ${items.length}`}</Text>
           </Text>
           <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
             {action("Projects", "Folder", onShowProjects)}
@@ -101,6 +255,7 @@ export function PinboardView({
             {action("Show Grid", "LayoutGrid", onShowGrid)}
           </View>
         </View>
+        {items.length > 0 ? filterBar : null}
         {keys.length > 0 ? <SessionNotices theme={theme} sessions={sessions} host={null} /> : null}
         {unreachable.map(({ serverId, label }) => (
           <Text key={serverId} style={{ color: colors.foregroundMuted, fontSize: 12 }}>
@@ -109,7 +264,7 @@ export function PinboardView({
         ))}
       </View>
       <View style={{ flex: 1 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-        {items.length === 0 ? (
+        {shown.length === 0 ? (
           <Text style={{ color: colors.foregroundMuted, padding: 24, textAlign: "center" }}>{empty}</Text>
         ) : width > 0 ? (
           <FlatList
@@ -152,6 +307,30 @@ export function PinboardView({
         <AnswerDialog key={reviewing.pending.id} {...reviewing} live={live} theme={theme} onClose={() => setReviewing(null)} />
       ) : null}
     </View>
+  );
+}
+
+/** Title, project and status of the pinned terminals, by pin key. */
+function useTerminalFacts(hostIds: readonly string[], pinned: ReadonlySet<string>) {
+  const attention = useTerminalAttention(hostIds);
+  const screenStates = useScreenStates();
+  const workspaces = useWorkspaces({ hosts: hostIds, groupBy: workspaceProject });
+  // Queries return refs without fields, so the groups carry them.
+  const isPinned = (terminal: PluginTerminalSnapshot) => pinned.has(terminalPinKey(terminal.hostId, terminal.ref.id));
+  const titles = useTerminals({ hosts: hostIds, where: isPinned, groupBy: (terminal) => ({ key: terminal.ref.key, title: terminal.title }) });
+  const byWorkspace = useTerminals({ hosts: hostIds, where: isPinned, groupBy: (terminal) => terminal.workspace.key });
+
+  const projectOf = new Map(workspaces.flatMap((group) => group.items.map((ref) => [ref.key, group.title ?? ""] as const)));
+  const workspaceOf = new Map(byWorkspace.flatMap((group) => group.items.map((ref) => [ref.key, group.key] as const)));
+  return new Map(
+    titles.flatMap((group) =>
+      group.items.map((ref) => {
+        // The same rule as the grid: the hook's status, else the card's last screen reading.
+        const state: SessionState | null = terminalHookStatus(attention, ref.hostId, ref.id) ?? screenStates.get(ref.key) ?? null;
+        const project = projectOf.get(workspaceOf.get(ref.key) ?? "") ?? null;
+        return [terminalPinKey(ref.hostId, ref.id), { title: group.title ?? "", project, state }] as const;
+      }),
+    ),
   );
 }
 

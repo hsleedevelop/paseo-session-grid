@@ -38,7 +38,7 @@ Choosing a card opens the timeline with only that project, replacing the filters
 
 Pin a session to keep it at hand on its own board. Cards in the grid, rows in the timeline and the **More sessions** rows in the lobby have a pin button. In Rooms and Floors, point at a character to show its pin, or hold the character; on a phone, hold it. A pinned character has 📌 before its name.
 
-The **Pinboard** chip or **Open session pinboard** in the Command Center shows the pinned chats and terminals of every host as the grid's cards, latest pin first, in the density the grid has. The grid's filters do not apply. Archived sessions, and sessions of a host that lost its connection, stay as a card without a preview. A deleted session or closed terminal leaves the board.
+The **Pinboard** chip or **Open session pinboard** in the Command Center shows the pinned chats and terminals of every host as the grid's cards, latest pin first, in the density the grid has. The board has its own filters, separate from the grid's: host, chats or terminals, status and project, with a search over titles, projects, workspaces, branches, models, labels and hosts. Sort by latest pin, status, last prompt or name; terminals have no prompt, so they come last by last prompt. The filters and the order are kept on each device, and the search is not. Archived sessions, and sessions of a host that lost its connection, stay as a card without a preview. A deleted session or closed terminal leaves the board.
 
 Pins are kept on each device and are separate from the workspace pins in Paseo's sidebar.
 

@@ -1,5 +1,5 @@
 /** Pure logic of pinned sessions: their keys and what the pinboard shows. */
-import type { SessionRow } from "./timeline-model";
+import type { SessionRow, SessionState } from "./timeline-model";
 
 /** The same key as a timeline row's, so a session has one pin wherever it is shown. */
 export const agentPinKey = (hostId: string, agentId: string) => `${hostId}/${agentId}`;
@@ -43,4 +43,44 @@ export function pinItems<Agent, Terminal>(
     }
   }
   return { items, missing };
+}
+
+/** What the pinboard filters and sorts a card by. */
+export interface PinFacts {
+  key: string;
+  hostId: string;
+  kind: "chat" | "terminal";
+  /** Null for a terminal without a status, and for a chat until its host's list is read. */
+  state: SessionState | null;
+  project: string | null;
+  title: string;
+  /** The last prompt, as in the timeline. Terminals have none. */
+  at: string | null;
+}
+
+export interface PinFilters {
+  host: string | null;
+  kind: PinFacts["kind"] | null;
+  state: SessionState | null;
+  project: string | null;
+}
+
+/** Pins that pass every filter but `except`, whose control counts within the rest. */
+export function filterPins<Pin extends PinFacts>(pins: readonly Pin[], filters: PinFilters, except?: keyof PinFilters): Pin[] {
+  const passes = (name: keyof PinFilters, value: string | null) => name === except || filters[name] === null || filters[name] === value;
+  return pins.filter((pin) => passes("host", pin.hostId) && passes("kind", pin.kind) && passes("state", pin.state) && passes("project", pin.project));
+}
+
+export type PinSort = "pinned" | "status" | "recent" | "name";
+
+/** The grid's status order; terminals without a status come after open chats. */
+const STATE_ORDER: readonly (SessionState | null)[] = ["waiting", "error", "running", "finished", "open", null, "archived"];
+
+/** `pins` come in pin order, which also settles ties. */
+export function sortPins<Pin extends PinFacts>(pins: readonly Pin[], sort: PinSort): Pin[] {
+  const sorted = [...pins];
+  if (sort === "status") sorted.sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state));
+  if (sort === "recent") sorted.sort((a, b) => Date.parse(b.at ?? "1970-01-01") - Date.parse(a.at ?? "1970-01-01"));
+  if (sort === "name") sorted.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: "base" }));
+  return sorted;
 }

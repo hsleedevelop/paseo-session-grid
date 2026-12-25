@@ -42,6 +42,20 @@ export const PINNED_SESSIONS = defineSettings({
   schema: z.object({ keys: z.array(z.string()).default([]) }),
 });
 
+/** The pinboard's own filters and order, kept on each device. The search is not kept. */
+export const PINBOARD_PREFERENCES = defineSettings({
+  id: "pinboard-preferences",
+  scope: "device",
+  version: 1,
+  schema: z.object({
+    host: z.string().nullable().catch(null),
+    kind: choice(["chat", "terminal"]),
+    state: choice(["waiting", "error", "running", "finished", "open", "archived"]),
+    project: z.string().nullable().catch(null),
+    sort: z.enum(["pinned", "status", "recent", "name"]).catch("pinned"),
+  }),
+});
+
 /** The timeline's last filters, kept on each device. The picked day and the search are not kept. */
 export const TIMELINE_PREFERENCES = defineSettings({
   id: "timeline-preferences",

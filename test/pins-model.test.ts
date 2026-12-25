@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentPinKey, pinItems, terminalPinKey, togglePin } from "../client/pins-model.ts";
+import { agentPinKey, filterPins, pinItems, sortPins, terminalPinKey, togglePin, type PinFacts, type PinFilters, type PinSort } from "../client/pins-model.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
 
 function row(id: string, extra: Partial<ListedSession> = {}) {
@@ -32,4 +32,31 @@ test("the pinboard keeps pin order and shows archived sessions from the stored l
   );
   assert.deepEqual(items.map(({ kind, key }) => [kind, key]), [["terminal", shell], ["stored", archived], ["agent", live], ["stored", offline]]);
   assert.deepEqual([...missing], [["other", 1]]);
+});
+
+const pin = (key: string, extra: Partial<PinFacts> = {}): PinFacts =>
+  ({ key, hostId: "h", kind: "chat", state: "open", project: "app", title: key, at: "2026-12-01T00:00:00.000Z", ...extra });
+const keysOf = (pins: readonly PinFacts[]) => pins.map(({ key }) => key);
+
+test("pinboard filters combine, and a control counts without its own filter", () => {
+  const pins = [pin("a", { state: "waiting" }), pin("b", { state: "waiting", project: "web" }), pin("c"), pin("t", { kind: "terminal", state: null })];
+  const filters: PinFilters = { host: "h", kind: "chat", state: "waiting", project: "app" };
+  assert.deepEqual(keysOf(filterPins(pins, filters)), ["a"]);
+  assert.deepEqual(keysOf(filterPins(pins, filters, "project")), ["a", "b"]);
+  assert.deepEqual(keysOf(filterPins(pins, filters, "state")), ["a", "c"]);
+});
+
+test("the pinboard sorts by pin, status, last prompt and name, with ties in pin order", () => {
+  const pins = [
+    pin("Zoo", { state: "archived", at: "2026-12-03T00:00:00.000Z" }),
+    pin("shell", { kind: "terminal", state: null, at: null }),
+    pin("beta 10"),
+    pin("beta 2", { state: "waiting", at: "2026-12-02T00:00:00.000Z" }),
+    pin("alpha"),
+  ];
+  const sorted = (sort: PinSort) => keysOf(sortPins(pins, sort));
+  assert.deepEqual(sorted("pinned"), keysOf(pins));
+  assert.deepEqual(sorted("status"), ["beta 2", "beta 10", "alpha", "shell", "Zoo"]);
+  assert.deepEqual(sorted("recent"), ["Zoo", "beta 2", "beta 10", "alpha", "shell"]);
+  assert.deepEqual(sorted("name"), ["alpha", "beta 2", "beta 10", "shell", "Zoo"]);
 });
