@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentPinKey, filterPins, pinItems, sortPins, terminalPinKey, togglePin, type PinFacts, type PinFilters, type PinSort } from "../client/pins-model.ts";
+import { agentPinKey, filterPins, focusedPinKey, pinItems, sortPins, terminalPinKey, togglePin, type PinFacts, type PinFilters, type PinSort } from "../client/pins-model.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
 
 function row(id: string, extra: Partial<ListedSession> = {}) {
@@ -18,6 +18,16 @@ test("a pin goes first, and pressing it again removes only that one", () => {
 
 test("a session has the same pin in the timeline as on its card", () => {
   assert.equal(row("a").key, agentPinKey("h", "a"));
+});
+
+test("the shortcut pins the chat or terminal in the focused tab, and nothing for other tabs", () => {
+  const tabs = [
+    { id: "1", panelId: "paseo/agent", params: { agentId: "a" } },
+    { id: "2", panelId: "paseo/terminal", params: { terminalId: "t" } },
+    { id: "3", panelId: "paseo/subagent", params: { parentAgentId: "a", subagentId: "s" } },
+  ];
+  const focused = (focusedTabId: string | null) => focusedPinKey("h", { focusedTabId, tabs });
+  assert.deepEqual(["1", "2", "3", null].map(focused), [agentPinKey("h", "a"), terminalPinKey("h", "t"), null, null]);
 });
 
 test("the pinboard keeps pin order and shows archived sessions from the stored list", () => {

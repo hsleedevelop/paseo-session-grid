@@ -1,6 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { NextWaitingScreen } from "./client/next-waiting-screen";
 import { GridScreen } from "./client/grid-screen";
+import { PIN_SCREEN, PinScreen, runPinAction } from "./client/pin-action";
+import { PinBadge, PinPill } from "./client/pin-surfaces";
 import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
 import { StatsScreen } from "./client/stats-screen";
@@ -23,6 +25,12 @@ export default function contribute(client: PluginClientContext) {
     }),
     client.addKeybinding({ action: "next-waiting", combo: "Mod+Shift+." }),
     client.addCommandCenterItem({ id: "next-waiting", action: "next-waiting", keywords: ["approval", "question", "inbox"] }),
+    client.addScreen({ id: PIN_SCREEN, title: "Pin session", Component: PinScreen }),
+    client.addAction({ id: "toggle-pin", title: "Pin or unpin this session", icon: "Pin", context: "workspace", run: runPinAction }),
+    client.addKeybinding({ action: "toggle-pin", combo: "Mod+Alt+P" }),
+    client.addCommandCenterItem({ id: "toggle-pin", action: "toggle-pin", keywords: ["pinboard", "chat", "terminal"] }),
+    client.addComposerPillItem({ id: "pin", title: "Pin session", Component: PinPill }),
+    client.addWorkspaceRowBadgeItem({ id: "pins", title: "Pinned sessions", icon: "Pin", Component: PinBadge }),
     client.addSidebarHeaderItem({ id: "grid", title: "Session grid", Component: GridSidebarItem }),
     client.addCommandCenterItem({
       id: "open-grid",

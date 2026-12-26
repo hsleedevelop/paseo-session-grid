@@ -10,6 +10,10 @@ interface SharedState {
   replyChecks: Map<string, unknown>;
   /** When each pending request was first seen, by host and then `agentId/requestId`. */
   requestsSeen: Map<string, Map<string, string>>;
+  /** Mounted components that can save a pin for the pin action; null when no session has focus. Owned by pin-action.tsx. */
+  pinTogglers: Set<(key: string | null) => void>;
+  /** A pin the action could not hand to a mounted component, for its screen to save. */
+  pendingPin: string | null;
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
@@ -21,6 +25,8 @@ function share(): SharedState {
   state.cursor ??= null;
   state.replyChecks ??= new Map();
   state.requestsSeen ??= new Map();
+  state.pinTogglers ??= new Set();
+  state.pendingPin ??= null;
   return state as SharedState;
 }
 

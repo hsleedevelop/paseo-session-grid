@@ -7,19 +7,20 @@ import { PINNED_SESSIONS } from "../shared/preferences";
 import { withAlpha } from "./palette";
 import { togglePin } from "./pins-model";
 
-interface Pins {
+export interface Pins {
   /** Newest pin first. */
   keys: readonly string[];
   status: "loading" | "ready" | "failed";
-  toggle: (key: string) => void;
+  /** `announce` confirms the change in a toast, for a press that has nothing on screen to change. */
+  toggle: (key: string, announce?: boolean) => Promise<void>;
 }
 
 const NO_KEYS: readonly string[] = [];
-const PinsContext = createContext<Pins>({ keys: NO_KEYS, status: "loading", toggle: () => {} });
+const PinsContext = createContext<Pins>({ keys: NO_KEYS, status: "loading", toggle: async () => {} });
 export const usePins = () => useContext(PinsContext);
 
-/** One owner of the pins for every view. A context, so memoized seats and list rows repaint too. */
-export function PinsProvider({ children }: { children: ReactNode }) {
+/** The saved pins. Every mounted reader in the app sees a change at once. */
+export function usePinStore(): Pins {
   const settings = useSettings(PINNED_SESSIONS);
   const toast = useToast();
   const latest = useRef({ settings, toast });
@@ -27,7 +28,7 @@ export function PinsProvider({ children }: { children: ReactNode }) {
   // Each save replaces the whole list, so one has to finish before the next starts.
   const busy = useRef(false);
 
-  const toggle = useCallback(async (key: string) => {
+  const toggle = useCallback(async (key: string, announce?: boolean) => {
     const { settings, toast } = latest.current;
     if (busy.current || settings.status === "loading") return;
     if (settings.status !== "ready") {
@@ -36,7 +37,11 @@ export function PinsProvider({ children }: { children: ReactNode }) {
     }
     busy.current = true;
     try {
-      if (await settings.save({ keys: togglePin(settings.values.keys, key) }, settings.revision)) return;
+      const keys = togglePin(settings.values.keys, key);
+      if (await settings.save({ keys }, settings.revision)) {
+        if (announce) toast.show(keys.includes(key) ? "Pinned to the pinboard" : "Removed from the pinboard");
+        return;
+      }
       // Another window may have saved first: read its list, so the next press works.
       await settings.reload();
       toast.error("The pin was not saved. Try again.");
@@ -47,13 +52,17 @@ export function PinsProvider({ children }: { children: ReactNode }) {
 
   const keys = settings.status === "ready" ? settings.values.keys : NO_KEYS;
   const status = settings.status === "ready" || settings.status === "loading" ? settings.status : "failed";
-  const pins = useMemo((): Pins => ({ keys, status, toggle: (key: string) => void toggle(key) }), [keys, status, toggle]);
-  return <PinsContext.Provider value={pins}>{children}</PinsContext.Provider>;
+  return useMemo(() => ({ keys, status, toggle }), [keys, status, toggle]);
+}
+
+/** One owner of the pins for every view. A context, so memoized seats and list rows repaint too. */
+export function PinsProvider({ children }: { children: ReactNode }) {
+  return <PinsContext.Provider value={usePinStore()}>{children}</PinsContext.Provider>;
 }
 
 function usePin(key: string) {
   const { keys, toggle } = usePins();
-  return { pinned: keys.includes(key), toggle: () => toggle(key) };
+  return { pinned: keys.includes(key), toggle: () => void toggle(key) };
 }
 
 /** Pins a session to the pinboard, or takes it off. `quiet` has no outline until pinned, for long lists. */

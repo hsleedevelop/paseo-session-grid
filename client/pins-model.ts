@@ -5,6 +5,17 @@ import type { SessionRow, SessionState } from "./timeline-model";
 export const agentPinKey = (hostId: string, agentId: string) => `${hostId}/${agentId}`;
 export const terminalPinKey = (hostId: string, terminalId: string) => `${hostId}/terminal/${terminalId}`;
 
+/** The pin key of the chat or terminal in a workspace's focused tab; null for any other tab. */
+export function focusedPinKey(
+  hostId: string,
+  layout: { focusedTabId: string | null; tabs: readonly { id: string; panelId: string; params: Readonly<Record<string, unknown>> }[] },
+): string | null {
+  const tab = layout.tabs.find(({ id }) => id === layout.focusedTabId);
+  if (tab?.panelId === "paseo/agent" && typeof tab.params.agentId === "string") return agentPinKey(hostId, tab.params.agentId);
+  if (tab?.panelId === "paseo/terminal" && typeof tab.params.terminalId === "string") return terminalPinKey(hostId, tab.params.terminalId);
+  return null;
+}
+
 /** Pins or unpins one session; a new pin goes first. */
 export function togglePin(keys: readonly string[], key: string): string[] {
   return keys.includes(key) ? keys.filter((other) => other !== key) : [key, ...keys];
