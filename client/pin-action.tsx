@@ -8,7 +8,7 @@ import { shared } from "./shared-state";
 
 export const PIN_SCREEN = "pin-session";
 
-/** Pins or unpins the focused chat or terminal, for the shortcut and the Command Center. */
+/** Pins or unpins the focused chat or terminal, for the Command Center. */
 export function runPinAction({ workspace, workspaceLayout, openScreen }: PluginWorkspaceCommandContext) {
   const key = focusedPinKey(workspace.hostId, workspaceLayout.get());
   // Only a mounted component can reach the saved pins.

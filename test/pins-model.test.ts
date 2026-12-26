@@ -20,7 +20,7 @@ test("a session has the same pin in the timeline as on its card", () => {
   assert.equal(row("a").key, agentPinKey("h", "a"));
 });
 
-test("the shortcut pins the chat or terminal in the focused tab, and nothing for other tabs", () => {
+test("the Command Center pins the chat or terminal in the focused tab, and nothing for other tabs", () => {
   const tabs = [
     { id: "1", panelId: "paseo/agent", params: { agentId: "a" } },
     { id: "2", panelId: "paseo/terminal", params: { terminalId: "t" } },
