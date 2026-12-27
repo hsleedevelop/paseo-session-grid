@@ -109,6 +109,8 @@ export function TileFrame(props: {
   kindNode?: ReactNode;
   /** Project in its own color, then the workspace. */
   breadcrumb: { project: string; workspace: string; color: string } | null;
+  /** After the times at the bottom left, e.g. the prompt cache time. */
+  footnote?: ReactNode;
   /** Bottom right, when the grid mixes hosts. */
   hostLabel: string | null;
   /** Buttons at the bottom right corner. */
@@ -266,7 +268,7 @@ export function TileFrame(props: {
           )}
         </View>
 
-        {props.meta.length > 0 || props.hostLabel || props.actions ? (
+        {props.meta.length > 0 || props.footnote || props.hostLabel || props.actions ? (
           <View pointerEvents="box-none" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             {props.meta.map((item) => (
               <View key={item.key} aria-hidden pointerEvents="none" style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -274,6 +276,7 @@ export function TileFrame(props: {
                 <Text style={{ color: muted, fontSize: 11 }}>{item.text}</Text>
               </View>
             ))}
+            {props.footnote ? <View aria-hidden pointerEvents="none">{props.footnote}</View> : null}
             <View pointerEvents="box-none" style={{ flex: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8 }}>
               {props.hostLabel ? (
                 <View aria-hidden pointerEvents="none" style={{ flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 4 }}>

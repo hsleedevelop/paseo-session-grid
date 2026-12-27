@@ -284,10 +284,18 @@ export function isOldProject(card: ProjectCard, today: string): boolean {
 
 export type TimelineItem =
   | { type: "day"; key: string; day: string; count: number }
+  /** Heads the sessions with a live prompt cache when they are sorted first. */
+  | { type: "cache"; key: string; count: number }
   | { type: "session"; key: string; row: SessionRow; last: boolean };
 
-/** Newest first, with a header before each day. `last` marks where a day's rail ends. */
-export function timelineItems(rows: readonly SessionRow[]): TimelineItem[] {
+const sessionItems = (rows: readonly SessionRow[]) =>
+  rows.map((row, index): TimelineItem => ({ type: "session", key: row.key, row, last: index === rows.length - 1 }));
+
+/**
+ * Newest first, with a header before each day. `last` marks where a group's rail ends. `cached` rows
+ * come before the days, in the order given.
+ */
+export function timelineItems(rows: readonly SessionRow[], cached: readonly SessionRow[] = []): TimelineItem[] {
   const sorted = [...rows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.key.localeCompare(b.key));
   const days = new Map<string, SessionRow[]>();
   for (const row of sorted) {
@@ -296,8 +304,9 @@ export function timelineItems(rows: readonly SessionRow[]): TimelineItem[] {
     if (bucket) bucket.push(row);
     else days.set(day, [row]);
   }
-  return [...days].flatMap(([day, sessions]): TimelineItem[] => [
+  const head: TimelineItem[] = cached.length > 0 ? [{ type: "cache", key: "cache", count: cached.length }, ...sessionItems(cached)] : [];
+  return head.concat([...days].flatMap(([day, sessions]): TimelineItem[] => [
     { type: "day", key: `day:${day}`, day, count: sessions.length },
-    ...sessions.map((row, index): TimelineItem => ({ type: "session", key: row.key, row, last: index === sessions.length - 1 })),
-  ]);
+    ...sessionItems(sessions),
+  ]));
 }

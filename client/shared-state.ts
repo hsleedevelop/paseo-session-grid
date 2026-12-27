@@ -1,3 +1,5 @@
+import type { CacheSource } from "./use-cache-times";
+
 /**
  * State shared by every copy of this plugin in the app. Each connected host loads its own copy, and
  * a shortcut runs in the copy of whichever host is active, so module state alone would restart the
@@ -14,6 +16,8 @@ interface SharedState {
   pinTogglers: Set<(key: string | null) => void>;
   /** A pin the action could not hand to a mounted component, for its screen to save. */
   pendingPin: string | null;
+  /** Each host's prompt cache times and the open screens that show them. Owned by use-cache-times.ts. */
+  cache: { sources: Set<CacheSource>; listeners: Set<() => void> };
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
@@ -27,6 +31,7 @@ function share(): SharedState {
   state.requestsSeen ??= new Map();
   state.pinTogglers ??= new Set();
   state.pendingPin ??= null;
+  state.cache ??= { sources: new Set(), listeners: new Set() };
   return state as SharedState;
 }
 

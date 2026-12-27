@@ -8,6 +8,14 @@ Simple, Standard and Detailed change how much a card shows. Simple keeps the tit
 
 A running session that has produced no output for 10 minutes is marked **No output for 10m** with the tool that is still running, because a long build is silent too. Sessions with running subagents or background work are not marked. Change the time or turn it off in Settings, Plugins, Session grid.
 
+## Prompt cache time
+
+Claude sessions show how long their prompt cache still lasts, next to a snowflake: on cards in the grid and the pinboard in every density, and after the title in the timeline. It turns yellow when less than a fifth of the cache's lifetime is left, and goes away once the cache has expired.
+
+**Cache time** in the grid, the pinboard and the timeline sorts by it: press once for the least time left first, again for the most, and once more to turn it off. Sessions without a live cache follow in the order the list had, in both directions. The timeline puts the live ones in a group above the days. The choice is kept on each device, separately for each of the three.
+
+The times come from the hs-dev Claude Code mod, which writes them on the machine a session runs on. Without it there is no time and no button. For sessions on another host, that host needs the mod and version 1.11 or later of this plugin.
+
 ## Answering from the grid
 
 A card that waits for a tool approval has **Deny** and **Allow** when it is a short command that the card shows whole, and **Review** when it does not; Review shows the full request first. A card that waits for a choice question has **Answer**. This works for sessions on every connected host. Plans and mode changes are answered in the session, because allowing them also changes how the agent runs.

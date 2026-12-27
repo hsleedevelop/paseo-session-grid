@@ -20,6 +20,7 @@ import {
   type ListedSession,
   type ProjectSort,
   type TimelineFilters,
+  type TimelineItem,
 } from "../client/timeline-model.ts";
 
 process.env.TZ = "Asia/Seoul";
@@ -78,6 +79,9 @@ test("live states replace the listed ones, except for archived sessions", () => 
   assert.deepEqual(withLiveStates(rows, live).map((r) => r.state), ["open", "waiting", "archived", "error"]);
 });
 
+const brief = (item: TimelineItem) =>
+  item.type === "session" ? `${item.row.agentId}${item.last ? "." : ""}` : `${item.type === "day" ? item.day : "cache"} ${item.count}`;
+
 test("rows are newest first under one header per day", () => {
   const items = timelineItems([
     row("old", "2026-12-22T01:00:00.000Z"),
@@ -85,9 +89,14 @@ test("rows are newest first under one header per day", () => {
     row("early", "2026-12-23T15:00:00.000Z"),
   ]);
   assert.deepEqual(
-    items.map((item) => (item.type === "day" ? `${item.day} ${item.count}` : `${item.row.agentId}${item.last ? "." : ""}`)),
+    items.map(brief),
     ["2026-12-24 2", "late", "early.", "2026-12-22 1", "old."],
   );
+});
+
+test("sessions sorted by cache time come before the days, as given", () => {
+  const items = timelineItems([row("other", "2026-12-23T16:00:00.000Z")], [row("low", "2026-12-22T01:00:00.000Z"), row("high", "2026-12-23T15:00:00.000Z")]);
+  assert.deepEqual(items.map(brief), ["cache 2", "low", "high.", "2026-12-24 1", "other."]);
 });
 
 test("projects are ordered by their latest session, not by how many they have", () => {

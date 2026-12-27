@@ -5,10 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { TIMELINE_PREFERENCES } from "../shared/preferences";
+import { splitByCache, type CacheLeft } from "./cache-model";
 import { Chip } from "./chip";
 import { clockTime, matchesQuery, SESSION_LABEL } from "./filters";
 import { projectColor, withAlpha } from "./palette";
-import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
+import { CacheLabel, CacheSortChip, PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import { PinButton } from "./pins";
 import { StatusRing } from "./tile";
 import { TimelineCalendar } from "./timeline-calendar";
@@ -28,11 +29,13 @@ import {
   type StateFilter,
   type TimelineItem,
 } from "./timeline-model";
+import { useAppActive } from "./use-app-active";
+import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
 import { useLiveSessions } from "./use-live-sessions";
 
 type Preferences = z.infer<typeof TIMELINE_PREFERENCES.schema>;
-const DEFAULTS: Preferences = {
+const NO_FILTERS = {
   host: null,
   project: null,
   provider: null,
@@ -41,6 +44,7 @@ const DEFAULTS: Preferences = {
   showBackground: false,
   period: null,
 };
+const DEFAULTS: Preferences = { ...NO_FILTERS, cacheSort: null };
 
 const STATES: readonly StateFilter[] = ["attention", "open", "archived"];
 const STATE_FILTER_LABEL: Record<StateFilter, string> = { attention: "Needs attention", open: "Not archived", archived: "Archived" };
@@ -84,8 +88,9 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
   const [prefs, setPrefs] = useDevicePreferences(TIMELINE_PREFERENCES, DEFAULTS);
   // Every filter is set, or one kept from before could hide sessions the project card counted.
   useEffect(() => {
-    if (target) setPrefs({ ...DEFAULTS, ...target });
+    if (target) setPrefs({ ...NO_FILTERS, ...target });
   }, [target, setPrefs]);
+  const caches = useCacheTimes(useAppActive());
   const today = dayKey(Date.now());
   const [day, setDay] = useState<string | null>(null);
   const [month, setMonth] = useState(() => today.slice(0, 7));
@@ -111,13 +116,11 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, trimmed, hosts],
   );
-  const { items, shown, counts, projectNames } = useMemo(() => {
+  const { visible, counts, projectNames } = useMemo(() => {
     const within = (except?: Facet) => filterRows(found, filters, today, except);
-    const visible = within();
     const inProjects = within("project");
     return {
-      shown: visible.length,
-      items: timelineItems(visible),
+      visible: within(),
       projectNames: namesByLatest(inProjects, (row) => row.project),
       counts: {
         host: countBy(within("host"), (row) => row.hostId),
@@ -131,6 +134,12 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found, prefs, host, day, today]);
+
+  const items = useMemo(() => {
+    const { cached, rest } = splitByCache(visible, prefs.cacheSort, (row) => caches.live.get(row.agentId));
+    return timelineItems(rest, cached);
+  }, [visible, prefs.cacheSort, caches]);
+  const shown = visible.length;
 
   const sum = (map: ReadonlyMap<string, number>) => [...map.values()].reduce((total, count) => total + count, 0);
   /** The chosen one stays even when nothing matches it, so it can be cleared. */
@@ -149,7 +158,7 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
   };
   const clear = () => {
     setPeriod(null);
-    setPrefs(DEFAULTS);
+    setPrefs(NO_FILTERS);
     setQuery("");
   };
 
@@ -315,8 +324,11 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
       {stacked && calendarOpen ? projectChips : null}
       <View style={filterRow}>
         <Text style={muted}>
-          {`${shown} ${shown === 1 ? "session" : "sessions"}${day ? ` on ${dayTitle(day, today)}` : ""}, by last prompt`}
+          {`${shown} ${shown === 1 ? "session" : "sessions"}${day ? ` on ${dayTitle(day, today)}` : ""}${prefs.cacheSort === null ? ", by last prompt" : ""}`}
         </Text>
+        {caches.available || prefs.cacheSort !== null ? (
+          <CacheSortChip theme={theme} sort={prefs.cacheSort} onSort={(cacheSort) => setPrefs({ cacheSort })} />
+        ) : null}
         {filtered ? action("Clear filters", "X", clear) : null}
       </View>
       <SessionNotices theme={theme} sessions={sessions} host={host} />
@@ -337,11 +349,11 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
         initialNumToRender={30}
         contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
-        extraData={{ theme, multiHost, today, hosts }}
+        extraData={{ theme, caches, multiHost, today, hosts }}
         renderItem={({ item }: { item: TimelineItem }) =>
-          item.type === "day" ? (
+          item.type !== "session" ? (
             <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 13, fontWeight: "600", paddingTop: 14, paddingBottom: 4 }}>
-              {dayTitle(item.day, today)}
+              {item.type === "day" ? dayTitle(item.day, today) : "Live prompt cache"}
               <Text style={{ color: colors.foregroundMuted, fontWeight: "400" }}>{`  ${item.count}`}</Text>
             </Text>
           ) : (
@@ -349,6 +361,7 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
               theme={theme}
               row={item.row}
               last={item.last}
+              cache={caches.live.get(item.row.agentId)}
               hostLabel={multiHost ? hostLabel(item.row.hostId) : null}
               onOpen={navigation ? () => navigation.openAgent({ agentId: item.row.agentId, serverId: item.row.hostId }) : undefined}
             />
@@ -376,8 +389,8 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
 }
 
 /** One session on the rail: its time, a dot in its status color that moves while it runs or waits, and what it was about. */
-function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean; hostLabel: string | null; onOpen?: () => void }) {
-  const { theme, row, last, hostLabel, onOpen } = props;
+function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean; cache: CacheLeft | undefined; hostLabel: string | null; onOpen?: () => void }) {
+  const { theme, row, last, cache, hostLabel, onOpen } = props;
   const { colors } = theme;
   const color = projectColor(row.project);
   const tone = stateColor(theme, row.state);
@@ -398,7 +411,7 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
       <PinButton theme={theme} pinKey={row.key} title={title} quiet />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}`}
+        accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}${cache ? `, prompt cache ${cache.text} left` : ""}`}
         accessibilityHint="Opens this session"
         disabled={!onOpen}
         onPress={onOpen}
@@ -445,6 +458,7 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
                 {STATE_LABEL[row.state]}
               </Text>
             )}
+            {cache ? <CacheLabel theme={theme} cache={cache} /> : null}
           </View>
           <Text style={{ color: archived ? colors.foregroundMuted : withAlpha(colors.foreground, 0.75), fontSize: 11 }} numberOfLines={1}>
             <Text style={{ color }}>{row.project}</Text>

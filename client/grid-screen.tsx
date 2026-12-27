@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { Text, View, type FlatList as NativeFlatList, type ViewToken } from "react-native";
 import { AgentTile } from "./agent-tile";
 import { AnswerDialog, type OpenRequest } from "./answer-actions";
+import { splitByCache } from "./cache-model";
 import { Chip } from "./chip";
 import {
   agentStatusFilter,
@@ -39,6 +40,7 @@ import { STALL_SETTINGS } from "../shared/stall";
 import { LobbyFloorView } from "./lobby-floor-view";
 import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
+import { CacheSortChip } from "./session-parts";
 import { TerminalTile } from "./terminal-tile";
 import { PinboardView } from "./pinboard-view";
 import { PinsProvider } from "./pins";
@@ -46,6 +48,7 @@ import { ProjectsView } from "./projects-view";
 import { TILE_MIN_WIDTH } from "./tile";
 import { TimelineView, type TimelineTarget } from "./timeline-screen";
 import { useAppActive } from "./use-app-active";
+import { useCacheTimes } from "./use-cache-times";
 import { useNow } from "./use-now";
 import { useConversationSearch } from "./use-conversation-search";
 import { showView, useGridPreferences, type GridPreferences, type GridViewName } from "./use-grid-preferences";
@@ -521,7 +524,7 @@ function GridView({
   divider, hostFilters, statusFilters, gridOffset,
 }: GridViewProps) {
   const { colors } = theme;
-  const { kind, session, status: selectedStatus, provider, sort, group, density } = prefs;
+  const { kind, session, status: selectedStatus, provider, sort, cacheSort, group, density } = prefs;
   const [width, setWidth] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   const [visibleKeys, setVisibleKeys] = useState<ReadonlySet<string>>(() => new Set());
@@ -530,6 +533,7 @@ function GridView({
   // Kept here, not in the card: a card is remounted when the list reorders, and a draft would be lost.
   const [reviewing, setReviewing] = useState<OpenRequest | null>(null);
   const now = useNow(density !== "simple" && appActive);
+  const caches = useCacheTimes(appActive);
   const list = useRef<NativeFlatList<GridRow>>(null);
   const restoreOffset = useRef(gridOffset.current);
 
@@ -604,10 +608,12 @@ function GridView({
   };
   // Array sort is stable: within a rank, chats keep their recency order and come before terminals,
   // which keep their creation order.
-  const items: GridItem[] =
+  const sorted: GridItem[] =
     sort === "status"
       ? [...chatItems, ...terminalItems].sort((left, right) => rank(left) - rank(right))
       : [...chatItems, ...terminalItems];
+  const { cached, rest } = splitByCache(sorted, cacheSort, (item) => (item.kind === "agent" ? caches.live.get(item.ref.id) : undefined));
+  const items = [...cached, ...rest];
 
   const labelOf = (hostId: string) => (multiHost && group !== "host" ? hostLabel(hostId) : null);
   const columns = layout.compact ? 1 : Math.max(1, Math.floor((width - 12) / (TILE_MIN_WIDTH + 12)));
@@ -663,6 +669,9 @@ function GridView({
           {sessionChips}
           {divider}
           <Chip theme={theme} label={`Sort: ${SORT_LABEL[sort]}`} selected={false} onPress={nextSort} />
+          {caches.available || cacheSort !== null ? (
+            <CacheSortChip theme={theme} sort={cacheSort} onSort={(next) => setPrefs({ cacheSort: next })} />
+          ) : null}
           <Chip theme={theme} label={`Group: ${GROUP_LABEL[group]}`} selected={group !== "none"} onPress={nextGroup} />
           {divider}
           {DENSITIES.map((option) => (
@@ -717,7 +726,7 @@ function GridView({
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={viewabilityConfig}
             // Tiles read these through renderItem; FlatList re-renders rows only when extraData changes.
-            extraData={{ live, density, now, visibleKeys, appActive, columns, multiHost, group }}
+            extraData={{ live, caches, density, now, visibleKeys, appActive, columns, multiHost, group }}
             renderItem={({ item: gridRow }) =>
               gridRow.type === "header" ? (
                 <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600", paddingHorizontal: 8, paddingTop: 12, paddingBottom: 2 }}>
@@ -733,7 +742,7 @@ function GridView({
                     return (
                       <View key={item.ref.key} style={{ width: `${100 / columns}%` }}>
                         {item.kind === "agent" ? (
-                          <AgentTile agent={item.ref} now={now} live={live} stallMinutes={stallMinutes} onReview={setReviewing} pluginHostId={host.id} {...common} />
+                          <AgentTile agent={item.ref} now={now} live={live} caches={caches.live} stallMinutes={stallMinutes} onReview={setReviewing} pluginHostId={host.id} {...common} />
                         ) : (
                           <TerminalTile terminal={item.ref} {...common} />
                         )}

@@ -1,5 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Text } from "react-native";
+import { Icon } from "@getpaseo/plugin/client/ui";
+import { Text, View } from "react-native";
+import { nextCacheSort, type CacheLeft, type CacheSort } from "./cache-model";
+import { Chip } from "./chip";
 import { statusColor } from "./palette";
 import type { Period, SessionState } from "./timeline-model";
 import type { LiveSessions } from "./use-live-sessions";
@@ -18,6 +21,34 @@ export const PERIOD_LABEL: Record<Period, string> = { today: "Today", "7d": "7 d
 
 export function stateColor(theme: PluginTheme, state: SessionState): string {
   return statusColor(theme, state === "open" ? "idle" : state === "archived" ? "closed" : state);
+}
+
+const CACHE_SORT_LABEL = { off: "Cache time", low: "Cache: least first", high: "Cache: most first" };
+
+/** Sorts by prompt cache time left: least first, then most first, then off. */
+export function CacheSortChip({ theme, sort, onSort }: { theme: PluginTheme; sort: CacheSort; onSort: (sort: CacheSort) => void }) {
+  const { accent, accentForeground } = theme.colors;
+  const icon = sort === null ? "Snowflake" : sort === "low" ? "ArrowUpNarrowWide" : "ArrowDownWideNarrow";
+  return (
+    <Chip
+      theme={theme}
+      label={CACHE_SORT_LABEL[sort ?? "off"]}
+      leading={<Icon name={icon} size={13} color={sort === null ? accent : accentForeground} />}
+      selected={sort !== null}
+      onPress={() => onSort(nextCacheSort(sort))}
+    />
+  );
+}
+
+/** How long a session's prompt cache still lasts, yellow when it is about to expire. */
+export function CacheLabel({ theme, cache }: { theme: PluginTheme; cache: CacheLeft }) {
+  const color = cache.soon ? theme.colors.statusWarning : theme.colors.foregroundMuted;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+      <Icon name="Snowflake" size={12} color={color} />
+      <Text style={{ color, fontSize: 11, fontVariant: ["tabular-nums"] }}>{cache.text}</Text>
+    </View>
+  );
 }
 
 /** Says which hosts' sessions may be old or missing. */

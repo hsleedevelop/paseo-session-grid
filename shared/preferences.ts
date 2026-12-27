@@ -3,6 +3,9 @@ import { z } from "zod";
 
 const choice = <T extends string>(values: readonly [T, ...T[]]) => z.enum(values).nullable().catch(null);
 
+/** Orders a list by prompt cache time left, over its own sort; null is off. */
+const cacheSort = choice(["low", "high"]);
+
 /** The grid's last filter, sort, grouping, density and view (grid, lobby, projects, timeline or pinboard) choices, kept on each device. */
 export const GRID_PREFERENCES = defineSettings({
   id: "grid-preferences",
@@ -17,6 +20,7 @@ export const GRID_PREFERENCES = defineSettings({
     showClosed: z.boolean().catch(false),
     provider: z.string().nullable().catch(null),
     sort: z.enum(["status", "recent", "created", "name"]).catch("status"),
+    cacheSort,
     group: z.enum(["none", "project", "host"]).catch("none"),
     density: z.enum(["simple", "standard", "detailed"]).catch("standard"),
     /** The session timeline, shown in place of the grid or lobby. */
@@ -53,6 +57,7 @@ export const PINBOARD_PREFERENCES = defineSettings({
     state: choice(["waiting", "error", "running", "finished", "open", "archived"]),
     project: z.string().nullable().catch(null),
     sort: z.enum(["pinned", "status", "recent", "name"]).catch("pinned"),
+    cacheSort,
   }),
 });
 
@@ -69,6 +74,7 @@ export const TIMELINE_PREFERENCES = defineSettings({
     session: choice(["main", "sub"]),
     showBackground: z.boolean().catch(false),
     period: choice(["today", "7d", "30d"]),
+    cacheSort,
   }),
 });
 

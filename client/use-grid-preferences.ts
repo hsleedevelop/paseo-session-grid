@@ -13,6 +13,7 @@ const DEFAULTS: GridPreferences = {
   showClosed: false,
   provider: null,
   sort: "status",
+  cacheSort: null,
   group: "none",
   density: "standard",
   timeline: false,

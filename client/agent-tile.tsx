@@ -3,6 +3,8 @@ import { useAgent, useWorkspace, type AgentRef, type PluginScreenProps } from "@
 import { ProviderIcon } from "@getpaseo/plugin/client/ui";
 import { agentStatusFilter, clockTime, elapsed, STATUS_LABEL, type Density } from "./filters";
 import { projectColor, providerColor, statusColor } from "./palette";
+import type { CacheLeft } from "./cache-model";
+import { CacheLabel } from "./session-parts";
 import { agentPinKey } from "./pins-model";
 import { PinButton } from "./pins";
 import { StatusRing, TileFrame, type Banner, type BodyLine, type Meta, type Pill } from "./tile";
@@ -66,6 +68,8 @@ export function AgentTile(props: {
   hostLabel: string | null;
   now: number;
   live: AgentLiveMap;
+  /** Prompt cache times by agent id. */
+  caches: ReadonlyMap<string, CacheLeft>;
   /** Minutes without output before a running session is marked; 0 never marks it. */
   stallMinutes: number;
   /** Opens a request that the card cannot show whole. */
@@ -90,6 +94,7 @@ export function AgentTile(props: {
   const live = props.live.get(liveKey(agent.hostId, agent.id));
   const filter = agentStatusFilter(snapshot, props.live);
   const color = statusColor(theme, filter);
+  const cache = props.caches.get(agent.id);
   const brand = providerColor(theme, snapshot.provider);
 
   const pills: Pill[] = [];
@@ -207,10 +212,12 @@ export function AgentTile(props: {
       pills={pills}
       banner={banner}
       meta={meta}
+      // In every density: a list sorted by cache time has to show it.
+      footnote={cache ? <CacheLabel theme={theme} cache={cache} /> : null}
       body={body}
       mono={false}
       highlight={filter === "waiting" || filter === "error" ? color : null}
-      accessibilityLabel={`Open agent ${snapshot.title ?? snapshot.provider}, ${filter}`}
+      accessibilityLabel={`Open agent ${snapshot.title ?? snapshot.provider}, ${filter}${cache ? `, prompt cache ${cache.text} left` : ""}`}
       onPress={
         navigation
           ? // No focusHost: it narrows the sidebar to one host and clears its filters.

@@ -8,17 +8,19 @@ import { PINBOARD_PREFERENCES } from "../shared/preferences";
 import { STALL_SETTINGS } from "../shared/stall";
 import { AgentTile } from "./agent-tile";
 import { AnswerDialog, type OpenRequest } from "./answer-actions";
+import { splitByCache } from "./cache-model";
 import { Chip } from "./chip";
 import { KIND_LABEL, matchesQuery, type Density } from "./filters";
 import { projectColor, providerColor } from "./palette";
 import { PinButton, usePins } from "./pins";
 import { agentPinKey, filterPins, pinItems, sortPins, terminalPinKey, type PinFacts, type PinItem, type PinSort } from "./pins-model";
-import { SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
+import { CacheSortChip, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import { TerminalTile } from "./terminal-tile";
 import { StatusRing, TILE_MIN_WIDTH, TileFrame } from "./tile";
 import { useScreenStates } from "./terminal-screen-state";
 import type { SessionRow, SessionState } from "./timeline-model";
 import { modelLabel } from "./tool-detail";
+import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
 import type { AgentLiveMap } from "./use-host-agents";
 import { useLiveSessions } from "./use-live-sessions";
@@ -33,7 +35,7 @@ type Row = { key: string; items: Item[] };
 
 type Preferences = z.infer<typeof PINBOARD_PREFERENCES.schema>;
 const NO_FILTERS = { host: null, kind: null, state: null, project: null };
-const DEFAULTS: Preferences = { ...NO_FILTERS, sort: "pinned" };
+const DEFAULTS: Preferences = { ...NO_FILTERS, sort: "pinned", cacheSort: null };
 
 const KINDS = ["chat", "terminal"] as const;
 const STATES: readonly SessionState[] = ["waiting", "error", "running", "finished", "open", "archived"];
@@ -67,6 +69,7 @@ export function PinboardView({
   const [reviewing, setReviewing] = useState<OpenRequest | null>(null);
   const stall = useSettings(STALL_SETTINGS);
   const stallMinutes = stall.status === "ready" ? stall.values.minutes : 0;
+  const caches = useCacheTimes(appActive);
   const now = useNow(density !== "simple" && appActive);
 
   const pinned = new Set(keys);
@@ -106,7 +109,10 @@ export function PinboardView({
   const chosenHost = prefs.host !== null && hosts.some((h) => h.serverId === prefs.host) ? prefs.host : null;
   const filters = { ...prefs, host: chosenHost };
   const found = trimmed === "" ? pins : pins.filter((pin) => matchesQuery(trimmed, pin.search));
-  const shown = sortPins(filterPins(found, filters), prefs.sort);
+  const { cached, rest } = splitByCache(sortPins(filterPins(found, filters), prefs.sort), prefs.cacheSort, ({ item }) =>
+    item.kind === "agent" ? caches.live.get(item.ref.id) : undefined,
+  );
+  const shown = [...cached, ...rest];
   const within = {
     host: filterPins(found, filters, "host"),
     kind: filterPins(found, filters, "kind"),
@@ -208,6 +214,9 @@ export function PinboardView({
         {SORTS.map((sort) => (
           <Chip key={sort} theme={theme} label={SORT_LABEL[sort]} selected={prefs.sort === sort} onPress={() => setPrefs({ sort })} />
         ))}
+        {caches.available || prefs.cacheSort !== null ? (
+          <CacheSortChip theme={theme} sort={prefs.cacheSort} onSort={(cacheSort) => setPrefs({ cacheSort })} />
+        ) : null}
         {filtered ? action("Clear filters", "X", clear) : null}
       </View>
       {projects.length > 1 || prefs.project !== null ? (
@@ -274,7 +283,7 @@ export function PinboardView({
             keyboardShouldPersistTaps="handled"
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={viewabilityConfig}
-            extraData={{ theme, live, density, now, visibleKeys, appActive, columns, hosts, stallMinutes }}
+            extraData={{ theme, live, caches, density, now, visibleKeys, appActive, columns, hosts, stallMinutes }}
             renderItem={({ item: row }: { item: Row }) => (
               <View style={{ flexDirection: "row" }}>
                 {row.items.map((item) => {
@@ -283,7 +292,7 @@ export function PinboardView({
                     <View key={item.key} style={{ width: `${100 / columns}%` }}>
                       {item.kind === "agent" ? (
                         <AgentTile
-                          agent={item.ref} theme={theme} density={density} active={active} now={now} live={live}
+                          agent={item.ref} theme={theme} density={density} active={active} now={now} live={live} caches={caches.live}
                           stallMinutes={stallMinutes} onReview={setReviewing} pluginHostId={host.id}
                           hostLabel={hostLabel(item.ref.hostId)} navigation={navigation}
                         />

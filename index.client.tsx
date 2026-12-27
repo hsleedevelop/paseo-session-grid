@@ -7,11 +7,13 @@ import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
 import { StatsScreen } from "./client/stats-screen";
 import { NEXT_WAITING_SCREEN, nextWaitingScreen } from "./client/waiting-queue";
+import { addCacheSource } from "./client/use-cache-times";
 import { setWorkspaceLayoutSource } from "./client/use-terminal-attention";
 
 export default function contribute(client: PluginClientContext) {
   setWorkspaceLayoutSource((workspaceId) => client.workspaceLayout(workspaceId));
   const removers = [
+    addCacheSource(client),
     client.addScreen({ id: "grid", title: "Session grid", Component: GridScreen }),
     client.addSettingsScreen({ id: "settings", title: "Session grid", icon: "LayoutGrid", Component: GridSettingsScreen }),
     client.addScreen({ id: "stats", title: "Session stats", Component: StatsScreen }),
