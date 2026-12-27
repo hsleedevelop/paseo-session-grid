@@ -10,11 +10,13 @@ A running session that has produced no output for 10 minutes is marked **No outp
 
 ## Prompt cache time
 
-Claude sessions show how long their prompt cache still lasts, next to a snowflake: on cards in the grid and the pinboard in every density, and after the title in the timeline. It turns yellow when less than a fifth of the cache's lifetime is left, and goes away once the cache has expired.
+Claude sessions show how long their prompt cache still lasts and how many tokens it holds, such as `7m · 380K`, next to a snowflake: on cards in the grid and the pinboard in every density, and after the title in the timeline. It turns yellow when less than a fifth of the cache's lifetime is left, and goes away once the cache has expired.
 
-**Cache time** in the grid, the pinboard and the timeline sorts by it: press once for the least time left first, again for the most, and once more to turn it off. Sessions without a live cache follow in the order the list had, in both directions. The timeline puts the live ones in a group above the days. The choice is kept on each device, separately for each of the three.
+**Cache time** in the grid, the pinboard and the timeline sorts by it: press once for the least time left first, again for the most, and a third time for **most to lose**, which puts the caches about to expire first and the largest first among them. Once more turns it off. Sessions without a live cache follow in the order the list had, whichever you choose. The timeline puts the live ones in a group above the days. The choice is kept on each device, separately for each of the three.
 
-The times come from the hs-dev Claude Code mod, which writes them on the machine a session runs on. Without it there is no time and no button. For sessions on another host, that host needs the mod and version 1.11 or later of this plugin.
+Press `Mod+Shift+,` or choose **Open next session with an expiring cache** in the Command Center to open the session whose cache expires next, on any connected host. Press again for the one after it; after the last it starts over. Running sessions, subagents and background sessions are skipped.
+
+The times come from the hs-dev Claude Code mod, which writes them on the machine a session runs on. Without it there is no time and no button. For sessions on another host, that host needs the mod and version 1.11 or later of this plugin, and 1.12 or later for the size. The size is the token count of the last request in the session's Claude transcript; nothing else in it is used or stored. It is missing right after a compaction, until the next request.
 
 ## Answering from the grid
 

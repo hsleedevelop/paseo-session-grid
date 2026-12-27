@@ -1,6 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
-import { cacheSubscription, type CacheExpiry } from "../shared/cache";
+import { cacheSubscription, type CacheEntry } from "../shared/cache";
 import { liveCaches, type CacheLeft } from "./cache-model";
 import { shared } from "./shared-state";
 import { useNow } from "./use-now";
@@ -11,7 +11,10 @@ import { useNow } from "./use-now";
  */
 export interface CacheSource {
   available: boolean;
-  expiries: ReadonlyMap<string, CacheExpiry>;
+  /** The host has answered since the source was started. Missing in copies older than 1.12. */
+  ready?: boolean;
+  /** The name is shared with 1.11, whose entries have no size. */
+  expiries: ReadonlyMap<string, CacheEntry>;
   start(): void;
   stop(): void;
 }
@@ -24,6 +27,7 @@ export function addCacheSource(client: PluginClientContext): () => void {
   let handle: ReturnType<typeof client.subscribe> | null = null;
   const source: CacheSource = {
     available: false,
+    ready: false,
     expiries: new Map(),
     start() {
       if (handle) return;
@@ -33,7 +37,8 @@ export function addCacheSource(client: PluginClientContext): () => void {
         ({ available, agents }) => {
           const now = Date.now();
           source.available = available;
-          source.expiries = new Map(agents.map(({ id, leftMs, ttlMs }) => [id, { expiresAt: now + leftMs, ttlMs }]));
+          source.ready = true;
+          source.expiries = new Map(agents.map(({ id, leftMs, ttlMs, tokens }) => [id, { expiresAt: now + leftMs, ttlMs, tokens }]));
           notify();
         },
         // Lets the next screen that opens subscribe again.
@@ -47,6 +52,7 @@ export function addCacheSource(client: PluginClientContext): () => void {
     stop() {
       const opened = handle;
       handle = null;
+      source.ready = false;
       void opened?.release().catch(() => {});
     },
   };
@@ -63,6 +69,8 @@ export function addCacheSource(client: PluginClientContext): () => void {
 export interface CacheTimes {
   /** Some connected host reports cache times. */
   available: boolean;
+  /** Every connected host has answered. */
+  ready: boolean;
   /** Live caches by agent id, which is unique across hosts. */
   live: ReadonlyMap<string, CacheLeft>;
 }
@@ -83,6 +91,7 @@ export function useCacheTimes(active: boolean): CacheTimes {
   return useMemo(
     () => ({
       available: [...sources].some((source) => source.available),
+      ready: [...sources].every((source) => source.ready !== false),
       live: liveCaches([...sources].flatMap((source) => [...source.expiries]), Math.max(now, Date.now())),
     }),
     // `version` marks a new event; the times live in `sources`.

@@ -411,7 +411,7 @@ function TimelineRow(props: { theme: PluginTheme; row: SessionRow; last: boolean
       <PinButton theme={theme} pinKey={row.key} title={title} quiet />
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}${cache ? `, prompt cache ${cache.text} left` : ""}`}
+        accessibilityLabel={`${clockTime(row.at)}, ${title}, ${row.project}, ${workspace ? `${workspace}, ` : ""}${STATE_LABEL[row.state]}${cache ? `, prompt cache ${cache.text}` : ""}`}
         accessibilityHint="Opens this session"
         disabled={!onOpen}
         onPress={onOpen}

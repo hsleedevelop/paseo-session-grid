@@ -3,8 +3,8 @@ import { z } from "zod";
 
 const choice = <T extends string>(values: readonly [T, ...T[]]) => z.enum(values).nullable().catch(null);
 
-/** Orders a list by prompt cache time left, over its own sort; null is off. */
-const cacheSort = choice(["low", "high"]);
+/** Orders a list by prompt cache, over its own sort; null is off. */
+const cacheSort = choice(["low", "high", "loss"]);
 
 /** The grid's last filter, sort, grouping, density and view (grid, lobby, projects, timeline or pinboard) choices, kept on each device. */
 export const GRID_PREFERENCES = defineSettings({

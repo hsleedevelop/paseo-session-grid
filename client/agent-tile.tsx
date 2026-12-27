@@ -217,7 +217,7 @@ export function AgentTile(props: {
       body={body}
       mono={false}
       highlight={filter === "waiting" || filter === "error" ? color : null}
-      accessibilityLabel={`Open agent ${snapshot.title ?? snapshot.provider}, ${filter}${cache ? `, prompt cache ${cache.text} left` : ""}`}
+      accessibilityLabel={`Open agent ${snapshot.title ?? snapshot.provider}, ${filter}${cache ? `, prompt cache ${cache.text}` : ""}`}
       onPress={
         navigation
           ? // No focusHost: it narrows the sidebar to one host and clears its filters.

@@ -1,3 +1,4 @@
+import type { Expiring } from "./cache-model";
 import type { CacheSource } from "./use-cache-times";
 
 /**
@@ -8,6 +9,8 @@ import type { CacheSource } from "./use-cache-times";
 interface SharedState {
   /** The waiting session opened last, and since when it had been waiting. */
   cursor: { key: string; since: string } | null;
+  /** The session "next expiring" opened last. */
+  expiringCursor: Expiring | null;
   /** Owned by use-host-agents. */
   replyChecks: Map<string, unknown>;
   /** When each pending request was first seen, by host and then `agentId/requestId`. */
@@ -27,6 +30,7 @@ const store = globalThis as { [KEY]?: Partial<SharedState> };
 function share(): SharedState {
   const state = (store[KEY] ??= {});
   state.cursor ??= null;
+  state.expiringCursor ??= null;
   state.replyChecks ??= new Map();
   state.requestsSeen ??= new Map();
   state.pinTogglers ??= new Set();

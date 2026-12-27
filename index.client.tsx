@@ -1,4 +1,5 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { NEXT_EXPIRING_SCREEN, NextExpiringScreen, nextExpiringScreen } from "./client/next-expiring-screen";
 import { NextWaitingScreen } from "./client/next-waiting-screen";
 import { GridScreen } from "./client/grid-screen";
 import { PIN_SCREEN, PinScreen, runPinAction } from "./client/pin-action";
@@ -27,6 +28,16 @@ export default function contribute(client: PluginClientContext) {
     }),
     client.addKeybinding({ action: "next-waiting", combo: "Mod+Shift+." }),
     client.addCommandCenterItem({ id: "next-waiting", action: "next-waiting", keywords: ["approval", "question", "inbox"] }),
+    client.addScreen({ id: NEXT_EXPIRING_SCREEN, title: "Next expiring session", Component: NextExpiringScreen }),
+    client.addAction({
+      id: "next-expiring",
+      title: "Open next session with an expiring cache",
+      icon: "Snowflake",
+      context: "global",
+      run: ({ openScreen }) => openScreen(nextExpiringScreen()),
+    }),
+    client.addKeybinding({ action: "next-expiring", combo: "Mod+Shift+," }),
+    client.addCommandCenterItem({ id: "next-expiring", action: "next-expiring", keywords: ["prompt cache", "snowflake", "idle"] }),
     client.addScreen({ id: PIN_SCREEN, title: "Pin session", Component: PinScreen }),
     client.addCommandCenterItem({
       id: "toggle-pin",

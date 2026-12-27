@@ -1,6 +1,6 @@
 import { useHosts, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { JumpMessage } from "./jump-message";
 import { shared } from "./shared-state";
 import { currentLive, refreshHosts } from "./use-host-agents";
 import { nextInQueue, waitingQueue } from "./waiting-queue";
@@ -10,7 +10,6 @@ import { nextInQueue, waitingQueue } from "./waiting-queue";
  * nor open an agent, but a screen can do both, so the shortcut passes through here.
  */
 export function NextWaitingScreen({ theme, params, navigation, openScreen }: PluginScreenProps) {
-  const { colors } = theme;
   const hosts = useHosts();
   const latest = useRef({ hosts, navigation });
   latest.current = { hosts, navigation };
@@ -40,20 +39,5 @@ export function NextWaitingScreen({ theme, params, navigation, openScreen }: Plu
     };
   }, [params.at]);
 
-  return (
-    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24, backgroundColor: colors.surface0 }}>
-      <Text accessibilityLiveRegion="polite" style={{ color: colors.foregroundMuted, textAlign: "center" }}>
-        {message ?? "Opening the next waiting session…"}
-      </Text>
-      {message ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => openScreen({ screenId: "grid", params: { view: "grid", at: String(Date.now()) } })}
-          style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: colors.border }}
-        >
-          <Text style={{ color: colors.foreground }}>Open session grid</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
+  return <JumpMessage theme={theme} openScreen={openScreen} message={message} pending="Opening the next waiting session…" />;
 }

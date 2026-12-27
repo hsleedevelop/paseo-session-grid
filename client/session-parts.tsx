@@ -23,24 +23,24 @@ export function stateColor(theme: PluginTheme, state: SessionState): string {
   return statusColor(theme, state === "open" ? "idle" : state === "archived" ? "closed" : state);
 }
 
-const CACHE_SORT_LABEL = { off: "Cache time", low: "Cache: least first", high: "Cache: most first" };
+const CACHE_SORT_LABEL = { off: "Cache time", low: "Cache: least first", high: "Cache: most first", loss: "Cache: most to lose" };
+const CACHE_SORT_ICON = { off: "Snowflake", low: "ArrowUpNarrowWide", high: "ArrowDownWideNarrow", loss: "Flame" };
 
-/** Sorts by prompt cache time left: least first, then most first, then off. */
+/** Sorts by prompt cache: least time left, most time left, most to lose, then off. */
 export function CacheSortChip({ theme, sort, onSort }: { theme: PluginTheme; sort: CacheSort; onSort: (sort: CacheSort) => void }) {
   const { accent, accentForeground } = theme.colors;
-  const icon = sort === null ? "Snowflake" : sort === "low" ? "ArrowUpNarrowWide" : "ArrowDownWideNarrow";
   return (
     <Chip
       theme={theme}
       label={CACHE_SORT_LABEL[sort ?? "off"]}
-      leading={<Icon name={icon} size={13} color={sort === null ? accent : accentForeground} />}
+      leading={<Icon name={CACHE_SORT_ICON[sort ?? "off"]} size={13} color={sort === null ? accent : accentForeground} />}
       selected={sort !== null}
       onPress={() => onSort(nextCacheSort(sort))}
     />
   );
 }
 
-/** How long a session's prompt cache still lasts, yellow when it is about to expire. */
+/** How long a session's prompt cache still lasts and how much it holds, yellow when it is about to expire. */
 export function CacheLabel({ theme, cache }: { theme: PluginTheme; cache: CacheLeft }) {
   const color = cache.soon ? theme.colors.statusWarning : theme.colors.foregroundMuted;
   return (
