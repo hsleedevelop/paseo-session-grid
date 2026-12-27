@@ -52,7 +52,39 @@ interface TranscriptRow {
   type?: string;
   subtype?: string;
   isSidechain?: boolean;
-  message?: { model?: string; usage?: { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } };
+  timestamp?: string;
+  requestId?: string;
+  message?: {
+    id?: string;
+    model?: string;
+    usage?: {
+      input_tokens?: number;
+      cache_read_input_tokens?: number;
+      cache_creation_input_tokens?: number;
+      cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
+    };
+  };
+}
+
+/**
+ * The model request behind a line of a Claude transcript, or null. Subagents have their own cache,
+ * and synthetic replies made no request.
+ */
+export function requestOf(row: TranscriptRow | null) {
+  const usage = row?.message?.usage;
+  if (row?.type !== "assistant" || row.isSidechain || !usage || row.message?.model === "<synthetic>") return null;
+  const read = usage.cache_read_input_tokens ?? 0;
+  const written = usage.cache_creation;
+  return {
+    id: row.requestId ?? row.message?.id ?? null,
+    at: row.timestamp ?? null,
+    model: row.message?.model ?? null,
+    read,
+    /** The whole prompt, which the request leaves in the cache. */
+    tokens: (usage.input_tokens ?? 0) + read + (usage.cache_creation_input_tokens ?? 0),
+    /** How long what it wrote lasts; null when it only read, which keeps the lifetime it had. */
+    ttlMs: written?.ephemeral_1h_input_tokens ? 3_600_000 : written?.ephemeral_5m_input_tokens ? 300_000 : null,
+  };
 }
 
 /**
@@ -62,18 +94,16 @@ interface TranscriptRow {
 export function cachedTokens(tail: string): number | null {
   const lines = tail.split("\n");
   for (let index = lines.length - 1; index >= 0; index--) {
-    let row: TranscriptRow;
+    let row: TranscriptRow | null;
     try {
-      row = JSON.parse(lines[index]!) as TranscriptRow;
+      row = JSON.parse(lines[index]!) as TranscriptRow | null;
     } catch {
       continue; // the first line is usually cut
     }
     // Compacted since the last request, so its size no longer says what the next one sends.
     if (row?.type === "system" && row.subtype === "compact_boundary") return null;
-    const usage = row?.message?.usage;
-    // Subagents have their own cache, and synthetic replies made no request.
-    if (row?.type !== "assistant" || row.isSidechain || !usage || row.message?.model === "<synthetic>") continue;
-    return (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
+    const request = requestOf(row);
+    if (request) return request.tokens;
   }
   return null;
 }

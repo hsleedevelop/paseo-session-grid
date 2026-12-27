@@ -3,6 +3,7 @@ import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { allowRulesRpc, statsRpc, type StatsSummary } from "../shared/stats";
+import { createMissIndex, type CacheMiss } from "./cache-misses";
 import { answeredApprovals, matchCommands, suggestRules, type AnsweredApproval, type ApprovalRecord, type BashCall } from "./allow-rules";
 
 /**
@@ -38,6 +39,7 @@ const DATA_DIR = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "plug
 const INDEX_DIR = join(DATA_DIR, "timeline-index");
 const TURNS_FILE = join(DATA_DIR, "turns.jsonl");
 const APPROVALS_FILE = join(DATA_DIR, "approvals.jsonl");
+const MISSES_FILE = join(DATA_DIR, "cache-misses.json");
 const META_FILE = join(DATA_DIR, "meta.json");
 const TOP = 10;
 const MIN_CALLS_FOR_FAILURE_RATE = 5;
@@ -132,6 +134,7 @@ export function registerStats(server: PluginServerContext) {
   const index = new Map<string, AgentIndex>();
   const meta = new Map<string, AgentMeta>();
   let recordingSince: string | null = null;
+  const misses = createMissIndex(MISSES_FILE);
   const pending = new Set<string>();
   /** Agents never read before; the screen refreshes until these are done. */
   const firstTime = new Set<string>();
@@ -184,6 +187,7 @@ export function registerStats(server: PluginServerContext) {
   /** Lists every agent on this host, archived and background included, and queues changed ones. */
   const sync = async (paseo: PaseoApi) => {
     await ready;
+    const listed: Parameters<typeof misses.sync>[0][number][] = [];
     let cursor: string | undefined;
     for (let guard = 0; guard < 100; guard++) {
       const result = await paseo.agents.list({
@@ -192,6 +196,7 @@ export function registerStats(server: PluginServerContext) {
         page: { limit: 200, ...(cursor ? { cursor } : {}) },
       });
       for (const { agent, project } of result.entries) {
+        listed.push(agent);
         meta.set(agent.id, {
           agentId: agent.id,
           title: agent.title,
@@ -206,6 +211,7 @@ export function registerStats(server: PluginServerContext) {
       if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) break;
       cursor = result.pageInfo.nextCursor;
     }
+    await misses.sync(listed);
   };
 
   /** Session cost totals when each turn began, keyed by agent and turn. */
@@ -286,7 +292,7 @@ export function registerStats(server: PluginServerContext) {
       readJsonLines<TurnRecord>(TURNS_FILE),
       readJsonLines<ApprovalRecord>(APPROVALS_FILE),
     ]);
-    return summarize({ days, utcOffsetMinutes, index, meta, turns, approvals, recordingSince, indexing: firstTime.size });
+    return summarize({ days, utcOffsetMinutes, index, meta, turns, approvals, misses: misses.all(), recordingSince, indexing: Math.max(firstTime.size, misses.unread()) });
   });
 
   /** Approved and denied commands by request, read from saved timelines and never written to disk. */
@@ -316,6 +322,7 @@ export function registerStats(server: PluginServerContext) {
 
   return () => {
     stopped = true;
+    misses.stop();
     for (const remove of removers) remove();
   };
 }
@@ -338,6 +345,7 @@ export function summarize(input: {
   meta: Map<string, AgentMeta>;
   turns: TurnRecord[];
   approvals: ApprovalRecord[];
+  misses: Iterable<{ agentId: string; miss: CacheMiss }>;
   recordingSince: string | null;
   indexing: number;
 }): StatsSummary {
@@ -553,11 +561,34 @@ export function summarize(input: {
     byTool.set(key, tool);
   }
 
+  const missed = { count: 0, tokens: 0, idle: [] as number[] };
+  const lostEarly = { count: 0, tokens: 0 };
+  let prevMissed = 0;
+  const missedByProject = new Map<string, { count: number; tokens: number }>();
+  const missedAgents = new Set<string>();
+  for (const { agentId, miss } of input.misses) {
+    if (miss.expired && inPrev(miss.at)) prevMissed += miss.tokens;
+    if (!inRange(miss.at)) continue;
+    if (!miss.expired) {
+      lostEarly.count++;
+      lostEarly.tokens += miss.tokens;
+      continue;
+    }
+    missed.count++;
+    missed.tokens += miss.tokens;
+    missed.idle.push(miss.idleMs);
+    missedAgents.add(agentId);
+    const row = missedByProject.get(projectOf(agentId)) ?? { count: 0, tokens: 0 };
+    row.count++;
+    row.tokens += miss.tokens;
+    missedByProject.set(projectOf(agentId), row);
+  }
+
   // A change is shown only when the earlier period was fully covered by the data behind it.
   const timelineComparable = earliestPrompt !== null && dayOf(earliestPrompt) <= prevStart;
   const hooksComparable = input.recordingSince !== null && dayOf(input.recordingSince) <= prevStart;
 
-  const listedAgents = new Set<string>(sessions);
+  const listedAgents = new Set<string>([...sessions, ...missedAgents]);
   for (const day of dayMap.values()) for (const agentId of day.sessions.keys()) listedAgents.add(agentId);
   const heavySessions = [...heavy]
     .map(([agentId, h]) => ({ agentId, prompts: h.prompts, tokens: h.tokens, costUsd: h.costUsd, inputTokens: h.fresh, cachedInputTokens: h.cached }))
@@ -628,6 +659,14 @@ export function summarize(input: {
       .filter((row) => row.sessions > 0 || row.tokens > 0)
       .sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions),
     heavySessions,
+    cacheMisses: {
+      count: missed.count,
+      tokens: missed.tokens,
+      medianIdleMs: Math.round(median(missed.idle)),
+      previousTokens: timelineComparable ? prevMissed : null,
+      lostEarly,
+      projects: [...missedByProject].map(([key, row]) => ({ key, ...row })).sort((a, b) => b.tokens - a.tokens).slice(0, TOP),
+    },
     outcomes: {
       ...outcomeCount,
       byModel: [...outcomeByModel.values()]

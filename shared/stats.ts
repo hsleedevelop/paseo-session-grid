@@ -80,6 +80,17 @@ const statsSchema = z.object({
       cachedInputTokens: count,
     }),
   ),
+  /** Prompts sent after the session's cache had expired, back as far as Claude transcripts go. */
+  cacheMisses: z.object({
+    count,
+    /** Tokens sent again because of it. */
+    tokens: count,
+    medianIdleMs: count,
+    previousTokens: count.nullable(),
+    /** Caches gone before they expired. No prompt was late, so they are not in the figures above. */
+    lostEarly: z.object({ count, tokens: count }),
+    projects: z.array(z.object({ key: z.string(), count, tokens: count })),
+  }),
   outcomes: z.object({
     completed: count,
     canceled: count,

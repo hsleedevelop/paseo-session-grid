@@ -36,6 +36,7 @@ const GLOSSARY = [
   { term: "API-equivalent cost", text: "API 요금으로 쳤을 때의 비용으로, provider가 알려준 값입니다. 구독 요금과는 다릅니다. Codex와 Cursor는 알려주지 않습니다." },
   { term: "Approval wait", text: "에이전트가 권한을 요청한 뒤 답할 때까지 걸린 시간입니다. 길수록 에이전트가 나를 기다린 시간이 깁니다." },
   { term: "Cache hit", text: "입력 중 프롬프트 캐시에서 다시 읽은 비율입니다. 높을수록 저렴하고 빠릅니다. Claude는 캐시에 새로 쓴 토큰이 집계에 없어 거의 100%로 나옵니다." },
+  { term: "Missed cache", text: "캐시가 만료된 뒤에 이어 간 Claude 세션에서, 캐시로 싸게 읽을 수 있었는데 처음부터 다시 보낸 토큰입니다. 압축하거나 모델을 바꾼 직후는 빼고, 저장된 대화 기록에서 과거까지 셉니다." },
   { term: "Skill", text: "에이전트가 불러 쓴 지침 묶음입니다. 리뷰 체크리스트나 작업 절차 같은 것입니다." },
   { term: "MCP server", text: "에이전트가 호출한 외부 도구 제공자입니다(Playwright, Context7 등). 누르면 도구별로 펼쳐집니다." },
   { term: "Paseo bookkeeping", text: "에이전트가 Paseo 사이드바와 진행 패널에 스스로 보내는 기록 호출입니다. 직접 고른 도구가 묻히지 않도록 기본으로 숨깁니다." },
@@ -230,7 +231,7 @@ export function StatsScreen(props: PluginScreenProps) {
   const legendRows = [...legend].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, LEGEND_PROJECTS);
 
   const sourceNote =
-    `${recordedFrom ? `토큰·비용·승인 대기는 ${recordedFrom}부터 기록합니다. ` : ""}세션·스킬·도구는 저장된 채팅에서 읽습니다.` +
+    `${recordedFrom ? `토큰·비용·승인 대기는 ${recordedFrom}부터 기록합니다. ` : ""}세션·스킬·도구·놓친 캐시는 저장된 채팅에서 읽습니다.` +
     (data.indexing ? ` 채팅 ${data.indexing}개를 처음 읽는 중…` : "");
 
   return (
@@ -294,6 +295,15 @@ export function StatsScreen(props: PluginScreenProps) {
             note="전체 입력 중 캐시 비율"
             change={cacheChange}
             help={help("Cache hit")}
+            onExplain={setMetricHelp}
+          />
+          <Metric
+            theme={theme}
+            label="Missed cache"
+            value={data.cacheMisses.count ? compact(data.cacheMisses.tokens) : "—"}
+            note={data.cacheMisses.count ? `만료 후 이어 감 ${data.cacheMisses.count}회` : "만료 후 이어 간 세션 없음"}
+            change={change(data.cacheMisses.tokens, data.cacheMisses.previousTokens)}
+            help={help("Missed cache")}
             onExplain={setMetricHelp}
           />
         </View>
@@ -484,6 +494,31 @@ export function StatsScreen(props: PluginScreenProps) {
         ) : (
           <Text style={text(12, true)}>이 기간에 토큰이 기록된 세션이 없습니다.</Text>
         )}
+      </Section>
+
+      <Section theme={theme} title="Missed cache by project">
+        <Bars
+          theme={theme}
+          idle={
+            data.cacheMisses.count
+              ? `캐시가 만료된 뒤 이어 가면서 다시 보낸 토큰입니다. 절반은 마지막 요청에서 ${duration(data.cacheMisses.medianIdleMs)} 넘게 지나 돌아왔습니다.`
+              : "캐시가 만료된 뒤 이어 가면서 다시 보낸 토큰입니다."
+          }
+          rows={data.cacheMisses.projects.map((p) => ({
+            key: p.key,
+            label: nameOf(p.key),
+            value: p.tokens,
+            display: `${compact(p.tokens)}, ${p.count}회`,
+            hint: `${nameOf(p.key)}: 만료 후 ${p.count}회 이어 가며 ${compact(p.tokens)} 토큰을 다시 보냈습니다. 한 번에 평균 ${compact(p.tokens / p.count)}입니다.`,
+            color: projectColor(nameOf(p.key)),
+          }))}
+          empty="이 기간에 만료 후 이어 간 Claude 세션이 없습니다."
+        />
+        {data.cacheMisses.lostEarly.count ? (
+          <Text style={[text(11, true), { lineHeight: 16 }]}>
+            만료되기 전에 캐시가 사라진 경우도 {data.cacheMisses.lostEarly.count}회({compact(data.cacheMisses.lostEarly.tokens)}) 있었습니다. 늦게 돌아온 탓이 아니고 대화 기록만으로는 원인을 알 수 없어 위 수치에서 뺐습니다.
+          </Text>
+        ) : null}
       </Section>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
@@ -693,7 +728,7 @@ function Metric(props: {
       onPress={() => onExplain(`${label}: ${meaning}`)}
       style={{
         flexGrow: 1,
-        flexBasis: 160,
+        flexBasis: 140,
         padding: 12,
         borderRadius: 10,
         borderWidth: 1,

@@ -1,8 +1,8 @@
 import type { PluginServerContext, PluginSubscriptionContext } from "@getpaseo/plugin/server";
-import { open, readFile, realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { open, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { cachedTokens, cacheExpiry, cacheSubscription, type CacheEntry } from "../shared/cache";
+import { claudeConfigDir, isSessionId, transcriptPath } from "./claude-files";
 
 type Paseo = PluginSubscriptionContext["paseo"];
 
@@ -13,16 +13,14 @@ const PAGE_LIMIT = 200; // the daemon rejects larger pages
 
 const TAIL_BYTES = 256 * 1024;
 
-const configDir = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-const snapshotDir = () => join(configDir(), "hs-dev", "paseo-band");
+const snapshotDir = () => join(claudeConfigDir(), "hs-dev", "paseo-band");
 
 /** The last reading of each transcript, so an unchanged one is not read again every round. */
 const readings = new Map<string, { size: number; tokens: number | null }>();
 
-/** Claude Code names a project's folder after the directory the session started in, symlinks resolved. */
 async function readTokens(cwd: string, sessionId: string): Promise<number | null> {
   try {
-    const path = join(configDir(), "projects", (await realpath(cwd)).replace(/[^A-Za-z0-9]/g, "-"), `${sessionId}.jsonl`);
+    const path = await transcriptPath(cwd, sessionId);
     const file = await open(path, "r");
     try {
       const { size } = await file.stat();
@@ -54,7 +52,7 @@ async function readCaches(paseo: Paseo): Promise<Map<string, CacheEntry>> {
   await Promise.all(
     entries.map(async ({ agent }) => {
       const sessionId = agent.persistence?.sessionId;
-      if (agent.provider !== "claude" || !sessionId || !/^[A-Za-z0-9-]+$/.test(sessionId)) return;
+      if (agent.provider !== "claude" || !sessionId || !isSessionId(sessionId)) return;
       if (now - Date.parse(agent.updatedAt) > MAX_AGE_MS) return;
       const text = await readFile(join(snapshotDir(), `${sessionId}.json`), "utf8").catch(() => null);
       const expiry = text === null ? null : cacheExpiry(text, agent.status === "running", agent.lastUserMessageAt ?? null);
