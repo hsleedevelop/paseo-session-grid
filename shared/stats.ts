@@ -87,8 +87,6 @@ const statsSchema = z.object({
     tokens: count,
     medianIdleMs: count,
     previousTokens: count.nullable(),
-    /** Caches gone before they expired. No prompt was late, so they are not in the figures above. */
-    lostEarly: z.object({ count, tokens: count }),
     projects: z.array(z.object({ key: z.string(), count, tokens: count })),
   }),
   outcomes: z.object({

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { liveCaches, nextCacheSort, nextExpiring, splitByCache, type CacheSort } from "../client/cache-model.ts";
-import { cachedTokens, cacheExpiry } from "../shared/cache.ts";
+import { cachedTokens, cacheExpiry, requestOf } from "../shared/cache.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -68,6 +68,14 @@ const user = JSON.stringify({ type: "user", message: { content: "compact_boundar
 test("the cached size is that of the session's own last request", () => {
   assert.equal(cachedTokens([reply(1), reply(200_000), reply(7, { isSidechain: true }), synthetic, user, ""].join("\n")), 201_004);
   assert.equal(cachedTokens([reply(5).slice(30), reply(50_000)].join("\n")), 51_004);
+});
+
+test("a reply that ran the model twice, as the advisor makes it, left only its last prompt in the cache", () => {
+  const run = (read: number, written: number, type = "message") => ({ type, input_tokens: 2, cache_read_input_tokens: read, cache_creation_input_tokens: written });
+  // The figures at the top are the sum of both runs; the advisor's own prompt is not in them.
+  const usage = { input_tokens: 4, cache_read_input_tokens: 378_927, cache_creation_input_tokens: 43_032, iterations: [run(168_664, 41_599), run(0, 0, "advisor_message"), run(210_263, 1_433)] };
+  assert.equal(cachedTokens(JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-6", usage } })), 211_698);
+  assert.equal(requestOf({ type: "assistant", message: { usage } })?.read, 168_664);
 });
 
 test("the size is unknown after a compaction and without a request", () => {

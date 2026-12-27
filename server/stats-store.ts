@@ -562,18 +562,12 @@ export function summarize(input: {
   }
 
   const missed = { count: 0, tokens: 0, idle: [] as number[] };
-  const lostEarly = { count: 0, tokens: 0 };
   let prevMissed = 0;
   const missedByProject = new Map<string, { count: number; tokens: number }>();
   const missedAgents = new Set<string>();
   for (const { agentId, miss } of input.misses) {
-    if (miss.expired && inPrev(miss.at)) prevMissed += miss.tokens;
+    if (inPrev(miss.at)) prevMissed += miss.tokens;
     if (!inRange(miss.at)) continue;
-    if (!miss.expired) {
-      lostEarly.count++;
-      lostEarly.tokens += miss.tokens;
-      continue;
-    }
     missed.count++;
     missed.tokens += miss.tokens;
     missed.idle.push(miss.idleMs);
@@ -664,7 +658,6 @@ export function summarize(input: {
       tokens: missed.tokens,
       medianIdleMs: Math.round(median(missed.idle)),
       previousTokens: timelineComparable ? prevMissed : null,
-      lostEarly,
       projects: [...missedByProject].map(([key, row]) => ({ key, ...row })).sort((a, b) => b.tokens - a.tokens).slice(0, TOP),
     },
     outcomes: {

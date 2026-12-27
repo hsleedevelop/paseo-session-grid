@@ -48,6 +48,12 @@ export function cacheExpiry(text: string, running: boolean, lastUserMessageAt: s
   return { expiresAt: data.cache.anchorAt + data.cache.ttlMs, ttlMs: data.cache.ttlMs };
 }
 
+interface TokenCounts {
+  input_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
 interface TranscriptRow {
   type?: string;
   subtype?: string;
@@ -57,11 +63,9 @@ interface TranscriptRow {
   message?: {
     id?: string;
     model?: string;
-    usage?: {
-      input_tokens?: number;
-      cache_read_input_tokens?: number;
-      cache_creation_input_tokens?: number;
+    usage?: TokenCounts & {
       cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
+      iterations?: (TokenCounts & { type?: string })[] | null;
     };
   };
 }
@@ -73,15 +77,20 @@ interface TranscriptRow {
 export function requestOf(row: TranscriptRow | null) {
   const usage = row?.message?.usage;
   if (row?.type !== "assistant" || row.isSidechain || !usage || row.message?.model === "<synthetic>") return null;
-  const read = usage.cache_read_input_tokens ?? 0;
+  // A server-side tool such as the advisor runs the model again within one reply, and the reply's own
+  // figures are the sum of the runs: twice the prompt. What was read back is the first run's, what
+  // stays cached the last one's.
+  const runs = usage.iterations?.filter(({ type }) => type === "message") ?? [];
+  const first = runs[0] ?? usage;
+  const last = runs[runs.length - 1] ?? usage;
   const written = usage.cache_creation;
   return {
     id: row.requestId ?? row.message?.id ?? null,
     at: row.timestamp ?? null,
     model: row.message?.model ?? null,
-    read,
+    read: first.cache_read_input_tokens ?? 0,
     /** The whole prompt, which the request leaves in the cache. */
-    tokens: (usage.input_tokens ?? 0) + read + (usage.cache_creation_input_tokens ?? 0),
+    tokens: (last.input_tokens ?? 0) + (last.cache_read_input_tokens ?? 0) + (last.cache_creation_input_tokens ?? 0),
     /** How long what it wrote lasts; null when it only read, which keeps the lifetime it had. */
     ttlMs: written?.ephemeral_1h_input_tokens ? 3_600_000 : written?.ephemeral_5m_input_tokens ? 300_000 : null,
   };

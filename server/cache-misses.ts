@@ -4,15 +4,13 @@ import { createInterface } from "node:readline";
 import { requestOf } from "../shared/cache.ts";
 import { isSessionId, transcriptPath } from "./claude-files.ts";
 
-/** A request that had to send again what the one before it had cached. */
+/** A request after the cache had expired, which sent again what the one before it had cached. */
 export interface CacheMiss {
   at: string;
   /** Tokens that were cached and were not read back. */
   tokens: number;
   /** Time since the request before. */
   idleMs: number;
-  /** The cache had outlived its lifetime. Otherwise it was gone early, for a reason the transcript does not tell. */
-  expired: boolean;
 }
 
 /** Below this share read back, the cache counts as lost; the start of a prompt is often shared with other sessions. */
@@ -44,13 +42,37 @@ export function createMissReader() {
       if (request.id !== null) seen.add(request.id);
       const at = Date.parse(request.at);
       // Another model has its own cache, so switching is no miss either.
-      if (last && last.ttlMs !== null && last.model === request.model && request.read < last.tokens * KEPT_SHARE) {
-        const idleMs = Math.max(0, at - last.at);
-        misses.push({ at: request.at, tokens: last.tokens - request.read, idleMs, expired: idleMs > last.ttlMs });
+      const idleMs = last ? at - last.at : 0;
+      if (last && last.ttlMs !== null && idleMs > last.ttlMs && last.model === request.model && request.read < last.tokens * KEPT_SHARE) {
+        misses.push({ at: request.at, tokens: last.tokens - request.read, idleMs });
       }
       last = { at, model: request.model, tokens: request.tokens, ttlMs: request.ttlMs ?? last?.ttlMs ?? null };
     },
   };
+}
+
+interface Reading {
+  /** Of the transcript when it was read; 0 without one, and `OUTDATED` when it has to be read again. */
+  size: number;
+  misses: CacheMiss[];
+}
+
+/** Raised when the same transcript would give other misses than before. */
+const VERSION = 2;
+const OUTDATED = -1;
+
+/** Saved readings. Those of an older version stay until their transcript is read again, or for good when it is gone. */
+function parseReadings(text: string): Map<string, Reading> {
+  const saved = JSON.parse(text) as { version: number; sessions: Record<string, Reading> };
+  if (saved.version === VERSION) return new Map(Object.entries(saved.sessions));
+  // 1.13.0 kept a bare record, and also misses before the cache had expired.
+  const old = saved as unknown as Record<string, { misses: (CacheMiss & { expired: boolean })[] }>;
+  return new Map(
+    Object.entries(old).map(([key, { misses }]) => [
+      key,
+      { size: OUTDATED, misses: misses.filter(({ expired }) => expired).map(({ at, tokens, idleMs }) => ({ at, tokens, idleMs })) },
+    ]),
+  );
 }
 
 interface Session {
@@ -66,13 +88,13 @@ interface Session {
  */
 export function createMissIndex(file: string) {
   /** By `agentId/sessionId`: a cleared chat goes on under a new Claude session. */
-  let known = new Map<string, { size: number; misses: CacheMiss[] }>();
+  let known = new Map<string, Reading>();
   const unread = new Set<string>();
   let running: Promise<void> | null = null;
   let stopped = false;
   const ready = readFile(file, "utf8").then(
     (text) => {
-      known = new Map(Object.entries(JSON.parse(text) as Record<string, { size: number; misses: CacheMiss[] }>));
+      known = parseReadings(text);
     },
   ).catch(() => {
     // The first run, or a broken file: read everything again.
@@ -95,8 +117,9 @@ export function createMissIndex(file: string) {
       } catch {
         // No transcript (deleted, or never written): what was read before stays. A session without
         // any is noted, or it would count as unread forever.
-        if (!known.has(key)) {
-          known.set(key, { size: 0, misses: [] });
+        const before = known.get(key);
+        if (!before || before.size === OUTDATED) {
+          known.set(key, { size: 0, misses: before?.misses ?? [] });
           changed = true;
         }
       } finally {
@@ -105,7 +128,7 @@ export function createMissIndex(file: string) {
     }
     if (!changed) return;
     try {
-      await writeFile(`${file}.tmp`, JSON.stringify(Object.fromEntries(known)));
+      await writeFile(`${file}.tmp`, JSON.stringify({ version: VERSION, sessions: Object.fromEntries(known) }));
       await rename(`${file}.tmp`, file);
     } catch (error) {
       console.error(`[grid-view] cache misses not saved: ${String(error)}`);
@@ -118,8 +141,7 @@ export function createMissIndex(file: string) {
       if (running) return;
       await ready;
       const claude = sessions.filter(({ provider, persistence }) => provider === "claude" && persistence?.sessionId && isSessionId(persistence.sessionId));
-      const read = new Set([...known.keys()].map((key) => key.slice(0, key.indexOf("/"))));
-      for (const { id } of claude) if (!read.has(id)) unread.add(id);
+      for (const { id, persistence } of claude) if ((known.get(`${id}/${persistence!.sessionId!}`)?.size ?? OUTDATED) === OUTDATED) unread.add(id);
       running = readAll(claude).finally(() => {
         running = null;
         unread.clear();

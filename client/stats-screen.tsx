@@ -514,11 +514,6 @@ export function StatsScreen(props: PluginScreenProps) {
           }))}
           empty="이 기간에 만료 후 이어 간 Claude 세션이 없습니다."
         />
-        {data.cacheMisses.lostEarly.count ? (
-          <Text style={[text(11, true), { lineHeight: 16 }]}>
-            만료되기 전에 캐시가 사라진 경우도 {data.cacheMisses.lostEarly.count}회({compact(data.cacheMisses.lostEarly.tokens)}) 있었습니다. 늦게 돌아온 탓이 아니고 대화 기록만으로는 원인을 알 수 없어 위 수치에서 뺐습니다.
-          </Text>
-        ) : null}
       </Section>
 
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
