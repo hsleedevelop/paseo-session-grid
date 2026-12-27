@@ -1,4 +1,5 @@
 import type { Expiring } from "./cache-model";
+import type { UnlistedSource } from "./unlisted-source";
 import type { CacheSource } from "./use-cache-times";
 
 /**
@@ -21,6 +22,8 @@ interface SharedState {
   pendingPin: string | null;
   /** Each host's prompt cache times and the open screens that show them. Owned by use-cache-times.ts. */
   cache: { sources: Set<CacheSource>; listeners: Set<() => void> };
+  /** Each host's sessions missing from Paseo's list. Owned by unlisted-source.ts. */
+  unlisted: Set<UnlistedSource>;
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
@@ -36,6 +39,7 @@ function share(): SharedState {
   state.pinTogglers ??= new Set();
   state.pendingPin ??= null;
   state.cache ??= { sources: new Set(), listeners: new Set() };
+  state.unlisted ??= new Set();
   return state as SharedState;
 }
 

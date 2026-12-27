@@ -3,8 +3,10 @@ import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "node:fs
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { allowRulesRpc, statsRpc, type StatsSummary } from "../shared/stats";
+import { unlistedSessionsRpc } from "../shared/unlisted";
 import { createMissIndex, type CacheMiss } from "./cache-misses";
 import { answeredApprovals, matchCommands, suggestRules, type AnsweredApproval, type ApprovalRecord, type BashCall } from "./allow-rules";
+import { createSessionFinder, type FoundSession } from "./unlisted-sessions";
 
 /**
  * Stats for the plugin's own host. Only names, IDs, statuses and times are kept (never tool input, output
@@ -41,6 +43,7 @@ const TURNS_FILE = join(DATA_DIR, "turns.jsonl");
 const APPROVALS_FILE = join(DATA_DIR, "approvals.jsonl");
 const MISSES_FILE = join(DATA_DIR, "cache-misses.json");
 const META_FILE = join(DATA_DIR, "meta.json");
+const PROJECTS_FILE = join(DATA_DIR, "session-projects.json");
 const TOP = 10;
 const MIN_CALLS_FOR_FAILURE_RATE = 5;
 
@@ -135,6 +138,7 @@ export function registerStats(server: PluginServerContext) {
   const meta = new Map<string, AgentMeta>();
   let recordingSince: string | null = null;
   const misses = createMissIndex(MISSES_FILE);
+  const findSessions = createSessionFinder(PROJECTS_FILE);
   const pending = new Set<string>();
   /** Agents never read before; the screen refreshes until these are done. */
   const firstTime = new Set<string>();
@@ -184,34 +188,31 @@ export function registerStats(server: PluginServerContext) {
     });
   };
 
-  /** Lists every agent on this host, archived and background included, and queues changed ones. */
+  const setMeta = (agent: FoundSession["agent"], projectKey: string, projectName: string) =>
+    meta.set(agent.id, {
+      agentId: agent.id,
+      title: agent.title,
+      provider: agent.provider,
+      model: agent.model,
+      projectKey,
+      projectName,
+      lastUserMessageAt: agent.lastUserMessageAt,
+    });
+
+  /** Reads every agent on this host, archived and background included, and queues changed ones. */
   const sync = async (paseo: PaseoApi) => {
     await ready;
-    const listed: Parameters<typeof misses.sync>[0][number][] = [];
-    let cursor: string | undefined;
-    for (let guard = 0; guard < 100; guard++) {
-      const result = await paseo.agents.list({
-        filter: { includeArchived: true, includeBackground: true },
-        includeBackground: true,
-        page: { limit: 200, ...(cursor ? { cursor } : {}) },
-      });
-      for (const { agent, project } of result.entries) {
-        listed.push(agent);
-        meta.set(agent.id, {
-          agentId: agent.id,
-          title: agent.title,
-          provider: agent.provider,
-          model: agent.model,
-          projectKey: project?.projectKey ?? agent.cwd,
-          projectName: project?.projectName ?? agent.cwd.split("/").pop() ?? agent.cwd,
-          lastUserMessageAt: agent.lastUserMessageAt,
-        });
-        if (index.get(agent.id)?.updatedAt !== agent.updatedAt) reindex(paseo, agent.id, agent.updatedAt);
-      }
-      if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) break;
-      cursor = result.pageInfo.nextCursor;
+    const { listed, unlisted } = await findSessions(paseo, index.keys());
+    for (const { agent, project } of listed) {
+      setMeta(agent, project?.projectKey ?? agent.cwd, project?.projectName ?? agent.cwd.split("/").pop() ?? agent.cwd);
+      if (index.get(agent.id)?.updatedAt !== agent.updatedAt) reindex(paseo, agent.id, agent.updatedAt);
     }
-    await misses.sync(listed);
+    for (const { agent, project } of unlisted) {
+      setMeta(agent, project.key, project.name);
+      // Archived with its project, which moved `updatedAt` but added nothing to the timeline.
+      if (!index.has(agent.id)) reindex(paseo, agent.id, agent.updatedAt);
+    }
+    await misses.sync([...listed, ...unlisted].map(({ agent }) => agent));
   };
 
   /** Session cost totals when each turn began, keyed by agent and turn. */
@@ -293,6 +294,30 @@ export function registerStats(server: PluginServerContext) {
       readJsonLines<ApprovalRecord>(APPROVALS_FILE),
     ]);
     return summarize({ days, utcOffsetMinutes, index, meta, turns, approvals, misses: misses.all(), recordingSince, indexing: Math.max(firstTime.size, misses.unread()) });
+  });
+
+  server.handle(unlistedSessionsRpc, async (_input, { paseo }) => {
+    await ready;
+    const { unlisted } = await findSessions(paseo, index.keys());
+    return {
+      sessions: unlisted.map(({ agent, project }) => ({
+        agent: {
+          id: agent.id,
+          title: agent.title,
+          provider: agent.provider,
+          model: agent.model,
+          cwd: agent.cwd,
+          workspaceId: agent.workspaceId ?? null,
+          status: agent.status,
+          labels: agent.labels,
+          createdAt: agent.createdAt,
+          lastUserMessageAt: agent.lastUserMessageAt,
+          archivedAt: agent.archivedAt ?? null,
+          background: agent.background ?? false,
+        },
+        project: { projectName: project.name, workspaceName: project.workspace },
+      })),
+    };
   });
 
   /** Approved and denied commands by request, read from saved timelines and never written to disk. */

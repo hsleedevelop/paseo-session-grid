@@ -2,14 +2,23 @@ import { getPaseoClient } from "@getpaseo/plugin/client";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createSessionReader, type HostSessions } from "./session-reader";
 import { toSessionRow, type SessionRow } from "./timeline-model";
+import { readUnlisted } from "./unlisted-source";
 
 const PAGE_LIMIT = 200; // the daemon rejects larger pages
 const MAX_PAGES = 50;
 
-/** Every session a host has stored, archived and background ones included. */
+/** Every session a host has stored, archived and background ones and those of removed projects included. */
 async function listAllSessions(hostId: string): Promise<HostSessions> {
   const { agents } = getPaseoClient(hostId);
+  const unlisted = readUnlisted(hostId);
   const rows = new Map<string, SessionRow>();
+  const complete = async (truncated: boolean): Promise<HostSessions> => {
+    for (const { agent, project } of await unlisted) {
+      const row = toSessionRow(hostId, { ...agent, pendingPermissions: [] }, project);
+      if (!rows.has(row.key)) rows.set(row.key, row);
+    }
+    return { rows: [...rows.values()], truncated };
+  };
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
     const result = await agents.list({
@@ -24,10 +33,10 @@ async function listAllSessions(hostId: string): Promise<HostSessions> {
       const row = toSessionRow(hostId, agent, project);
       rows.set(row.key, row);
     }
-    if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) return { rows: [...rows.values()], truncated: false };
+    if (!result.pageInfo.hasMore || !result.pageInfo.nextCursor) return complete(false);
     cursor = result.pageInfo.nextCursor;
   }
-  return { rows: [...rows.values()], truncated: true };
+  return complete(true);
 }
 
 /** Shared by every opening of the screen, so coming back to it shows the last lists at once. */
