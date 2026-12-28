@@ -1,11 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import { PINNED_SESSIONS } from "../shared/preferences";
 import { withAlpha } from "./palette";
-import { togglePin } from "./pins-model";
+import { findPinSource, useHostPins } from "./pin-source";
+import { mergePins, planPinSync, setDevicePin, splitPinKey } from "./pins-model";
 
 export interface Pins {
   /** Newest pin first. */
@@ -19,17 +20,17 @@ const NO_KEYS: readonly string[] = [];
 const PinsContext = createContext<Pins>({ keys: NO_KEYS, status: "loading", toggle: async () => {} });
 export const usePins = () => useContext(PinsContext);
 
-/** The saved pins. Every mounted reader in the app sees a change at once. */
+/** The pins every host has, with this device's copy for hosts that are away. */
 export function usePinStore(): Pins {
   const settings = useSettings(PINNED_SESSIONS);
+  const hosts = useHostPins();
   const toast = useToast();
-  const latest = useRef({ settings, toast });
-  latest.current = { settings, toast };
-  // Each save replaces the whole list, so one has to finish before the next starts.
+  const latest = useRef({ settings, hosts, toast });
+  latest.current = { settings, hosts, toast };
   const busy = useRef(false);
 
   const toggle = useCallback(async (key: string, announce?: boolean) => {
-    const { settings, toast } = latest.current;
+    const { settings, hosts, toast } = latest.current;
     if (busy.current || settings.status === "loading") return;
     if (settings.status !== "ready") {
       toast.error(`Pins could not be read: ${settings.error}`);
@@ -37,26 +38,68 @@ export function usePinStore(): Pins {
     }
     busy.current = true;
     try {
-      const keys = togglePin(settings.values.keys, key);
-      if (await settings.save({ keys }, settings.revision)) {
-        if (announce) toast.show(keys.includes(key) ? "Pinned to the pinboard" : "Removed from the pinboard");
+      const device = settings.values;
+      const pinned = !mergePins(device, hosts).includes(key);
+      const { hostId, id } = splitPinKey(key);
+      const source = findPinSource(hostId);
+      if (!device.synced.includes(hostId)) {
+        // Until the host has taken this device's pins, a pin left here would be sent to it again.
+        if (!(await settings.save(setDevicePin(device, key, pinned, Date.now()), settings.revision))) {
+          // Another window may have saved first: read its list, so the next press works.
+          await settings.reload();
+          toast.error("The pin was not saved. Try again.");
+          return;
+        }
+      } else if (!source) {
+        toast.error("The pin was not saved: the session's host is not connected.");
         return;
       }
-      // Another window may have saved first: read its list, so the next press works.
-      await settings.reload();
-      toast.error("The pin was not saved. Try again.");
+      try {
+        await source?.set(id, pinned);
+      } catch (error) {
+        toast.error(`The pin was not saved: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      if (announce) toast.show(pinned ? "Pinned to the pinboard" : "Removed from the pinboard");
     } finally {
       busy.current = false;
     }
   }, []);
 
-  const keys = settings.status === "ready" ? settings.values.keys : NO_KEYS;
+  const values = settings.status === "ready" ? settings.values : null;
+  const keys = useMemo(() => (values ? mergePins(values, hosts) : NO_KEYS), [values, hosts]);
   const status = settings.status === "ready" || settings.status === "loading" ? settings.status : "failed";
   return useMemo(() => ({ keys, status, toggle }), [keys, status, toggle]);
 }
 
+/**
+ * Hands this device's own pins to their hosts, once for each, and keeps its copy of the hosts' pins
+ * current. Like `usePinAction`, only for a component that keeps rendering.
+ */
+export function usePinSync() {
+  const settings = useSettings(PINNED_SESSIONS);
+  const hosts = useHostPins();
+  const latest = useRef(settings);
+  latest.current = settings;
+  const revision = settings.status === "ready" ? settings.revision : null;
+  useEffect(() => {
+    const settings = latest.current;
+    if (settings.status !== "ready") return;
+    const { uploads, save } = planPinSync(settings.values, hosts);
+    // The host answers with its new list, which runs this again. A failed one is sent again with the next change.
+    for (const [hostId, pins] of uploads) findPinSource(hostId)?.add(pins).catch(() => {});
+    if (save) {
+      void settings.save(save, settings.revision).then((saved) => {
+        // Another component may have saved the same list first.
+        if (!saved) void latest.current.reload();
+      });
+    }
+  }, [revision, hosts]);
+}
+
 /** One owner of the pins for every view. A context, so memoized seats and list rows repaint too. */
 export function PinsProvider({ children }: { children: ReactNode }) {
+  usePinSync();
   return <PinsContext.Provider value={usePinStore()}>{children}</PinsContext.Provider>;
 }
 

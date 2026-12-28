@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentPinKey, filterPins, focusedPinKey, pinItems, sortPins, terminalPinKey, togglePin, type PinFacts, type PinFilters, type PinSort } from "../client/pins-model.ts";
+import { agentPinKey, filterPins, focusedPinKey, mergePins, pinItems, planPinSync, setDevicePin, sortPins, terminalPinKey, type DevicePins, type PinFacts, type PinFilters, type PinSort } from "../client/pins-model.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
 
 function row(id: string, extra: Partial<ListedSession> = {}) {
@@ -11,9 +11,58 @@ function row(id: string, extra: Partial<ListedSession> = {}) {
   return toSessionRow("h", agent, { projectName: "app" });
 }
 
-test("a pin goes first, and pressing it again removes only that one", () => {
-  assert.deepEqual(togglePin(["a", "b"], "c"), ["c", "a", "b"]);
-  assert.deepEqual(togglePin(["c", "a", "b"], "a"), ["c", "b"]);
+/** Hosts with their stored pins, and what each device does once it hears from them. */
+function world(...hostIds: string[]) {
+  const hosts = new Map(hostIds.map((id) => [id, new Map<string, number>()]));
+  return {
+    hosts,
+    /** Runs a device's sync until there is nothing left to do. */
+    settle(device: DevicePins): DevicePins {
+      for (let round = 0; round < 5; round++) {
+        const { uploads, save } = planPinSync(device, hosts);
+        for (const [hostId, pins] of uploads) for (const { id, at } of pins) if (!hosts.get(hostId)!.has(id)) hosts.get(hostId)!.set(id, at);
+        if (save) device = save;
+        else if (uploads.size === 0) return device;
+      }
+      throw new Error("never settles");
+    },
+  };
+}
+const device = (...keys: string[]): DevicePins => ({ keys, at: {}, synced: [] });
+
+test("pins kept on one device reach another, in order", () => {
+  const { hosts, settle } = world("home", "work");
+  const mac = settle(device("work/a", "home/b", "home/terminal/c"));
+  const other = settle(device());
+  assert.deepEqual(mergePins(other, hosts), ["work/a", "home/b", "home/terminal/c"]);
+  assert.deepEqual(mergePins(mac, hosts), mergePins(other, hosts));
+});
+
+test("a pin removed on one device does not come back from another", () => {
+  const { hosts, settle } = world("home");
+  const mac = settle(device("home/a", "home/b"));
+  const other = settle(device());
+  hosts.get("home")!.delete("a");
+  assert.deepEqual(mergePins(mac, hosts), ["home/b"]);
+  assert.deepEqual(settle(mac).keys, ["home/b"]);
+  assert.deepEqual(settle(other).keys, ["home/b"]);
+});
+
+test("the pins of a host that is away stay, and those it never took wait for it", () => {
+  const { hosts, settle } = world("home", "work");
+  const mac = settle(device("home/a", "work/b", "old/c"));
+  assert.deepEqual(mac.synced, ["home", "work"]);
+  hosts.delete("work");
+  assert.deepEqual(mergePins(mac, hosts), ["home/a", "work/b", "old/c"]);
+  hosts.set("old", new Map());
+  settle(mac);
+  assert.deepEqual([...hosts.get("old")!.keys()], ["c"]);
+});
+
+test("a pin on a device goes first, and removing it leaves the rest", () => {
+  const pinned = setDevicePin(device("h/a", "h/b"), "h/c", true, 5);
+  assert.deepEqual(pinned.keys, ["h/c", "h/a", "h/b"]);
+  assert.deepEqual(setDevicePin(pinned, "h/a", false, 6).keys, ["h/c", "h/b"]);
 });
 
 test("a session has the same pin in the timeline as on its card", () => {

@@ -52,7 +52,7 @@ In a chat, the pin button above the composer pins it, and its pin is filled whil
 
 The **Pinboard** chip or **Open session pinboard** in the Command Center shows the pinned chats and terminals of every host as the grid's cards, latest pin first, in the density the grid has. The board has its own filters, separate from the grid's: host, chats or terminals, status and project, with a search over titles, projects, workspaces, branches, models, labels and hosts. Sort by latest pin, status, last prompt or name; terminals have no prompt, so they come last by last prompt. The filters and the order are kept on each device, and the search is not. Archived sessions, and sessions of a host that lost its connection, stay as a card without a preview. A deleted session or closed terminal leaves the board.
 
-Pins are kept on each device and are separate from the workspace pins in Paseo's sidebar.
+Each host keeps the pins of its own sessions, so every device connected to it shows the same ones, and a change shows on the others right away. While a host is disconnected its pins cannot be changed. Pins for a host without this plugin, or with a version before 1.15, stay on the device; once the host has it, they move there. They are separate from the workspace pins in Paseo's sidebar.
 
 ## Lobby floors
 

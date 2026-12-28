@@ -1,13 +1,11 @@
 import {
   useAgents,
-  useSettings,
   useTerminals,
   type PluginComposerPillItemProps,
   type PluginWorkspaceRowBadgeItemProps,
 } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
 import { useCallback } from "react";
-import { PINNED_SESSIONS } from "../shared/preferences";
 import { usePinStore } from "./pins";
 import { agentPinKey, terminalPinKey } from "./pins-model";
 
@@ -40,9 +38,8 @@ export function PinPill({ agentId, host, theme }: PluginComposerPillItemProps) {
 
 /** Under a workspace's title in the sidebar: how many of its sessions are pinned. */
 export function PinBadge({ workspaceId, host }: PluginWorkspaceRowBadgeItemProps) {
-  const settings = useSettings(PINNED_SESSIONS);
-  if (settings.status !== "ready") return null;
-  const here = settings.values.keys.filter((key) => key.startsWith(`${host.id}/`));
+  const { keys } = usePinStore();
+  const here = keys.filter((key) => key.startsWith(`${host.id}/`));
   // Every row draws a badge, so rows read sessions only when this host has a pin.
   return here.length > 0 ? <PinCount hostId={host.id} workspaceId={workspaceId} pinned={new Set(here)} /> : null;
 }

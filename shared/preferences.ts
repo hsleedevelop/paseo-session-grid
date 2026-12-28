@@ -35,15 +35,21 @@ export const GRID_PREFERENCES = defineSettings({
 });
 
 /**
- * Pinned sessions, newest pin first, kept on each device. Not stored on the session itself: writing
- * its metadata counts as activity, which would move it in every list sorted by recent use.
+ * This device's copy of the pinned sessions, newest pin first; see `DevicePins`. The pins themselves
+ * are kept by each session's host (`shared/pins.ts`). Not stored on the session: writing its metadata
+ * counts as activity, which would move it in every list sorted by recent use.
  * No `catch`: an unreadable list must not be replaced by an empty one on the next pin.
+ * Still version 1: a host with an older plugin reads the same list and needs only `keys`.
  */
 export const PINNED_SESSIONS = defineSettings({
   id: "pinned-sessions",
   scope: "device",
   version: 1,
-  schema: z.object({ keys: z.array(z.string()).default([]) }),
+  schema: z.object({
+    keys: z.array(z.string()).default([]),
+    at: z.record(z.string(), z.number()).default({}),
+    synced: z.array(z.string()).default([]),
+  }),
 });
 
 /** The pinboard's own filters and order, kept on each device. The search is not kept. */

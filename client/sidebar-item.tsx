@@ -5,7 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { agentStatusFilter, isGridAgent, STATUS_LABEL, type AgentStatusFilter } from "./filters";
 import { statusColor } from "./palette";
 import { usePinAction } from "./pin-action";
-import { usePinStore } from "./pins";
+import { usePinStore, usePinSync } from "./pins";
 import { StatusRing } from "./tile";
 import { useAppActive } from "./use-app-active";
 import { useScreenStates } from "./terminal-screen-state";
@@ -16,6 +16,7 @@ const SHOWN: readonly AgentStatusFilter[] = ["waiting", "running", "finished"];
 
 export function GridSidebarItem({ currentScreen, openScreen, theme }: PluginSidebarItemProps) {
   usePinAction(usePinStore());
+  usePinSync();
   const hosts = useHosts();
   const appActive = useAppActive();
   const onlineHostIds = useMemo(() => hosts.filter((h) => h.status === "online").map((h) => h.serverId), [hosts]);
