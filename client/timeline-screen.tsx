@@ -7,6 +7,7 @@ import type { z } from "zod";
 import { TIMELINE_PREFERENCES } from "../shared/preferences";
 import { splitByCache, type CacheLeft } from "./cache-model";
 import { Chip } from "./chip";
+import { DashboardChip } from "./dashboard-view";
 import { clockTime, matchesQuery, SESSION_LABEL } from "./filters";
 import { projectColor, withAlpha } from "./palette";
 import { CacheLabel, CacheSortChip, PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
@@ -75,13 +76,14 @@ export interface TimelineTarget {
 
 interface TimelineViewProps extends Pick<PluginScreenProps, "theme" | "layout" | "navigation"> {
   target: TimelineTarget | null;
+  onShowDashboard: () => void;
   onShowGrid: () => void;
   onShowProjects: () => void;
   onShowPinboard: () => void;
 }
 
 /** Every session on every host, archived ones included, by the time it was last prompted. */
-export function TimelineView({ theme, layout, navigation, target, onShowGrid, onShowProjects, onShowPinboard }: TimelineViewProps) {
+export function TimelineView({ theme, layout, navigation, target, onShowDashboard, onShowGrid, onShowProjects, onShowPinboard }: TimelineViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
@@ -233,6 +235,7 @@ export function TimelineView({ theme, layout, navigation, target, onShowGrid, on
         ))}
         <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
           {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
+          <DashboardChip theme={theme} onPress={onShowDashboard} />
           {action("Pinboard", "Pin", onShowPinboard)}
           {action("Projects", "Folder", onShowProjects)}
           {action("Show Grid", "LayoutGrid", onShowGrid)}

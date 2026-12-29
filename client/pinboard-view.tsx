@@ -10,6 +10,7 @@ import { AgentTile } from "./agent-tile";
 import { AnswerDialog, type OpenRequest } from "./answer-actions";
 import { splitByCache } from "./cache-model";
 import { Chip } from "./chip";
+import { DashboardChip } from "./dashboard-view";
 import { KIND_LABEL, matchesQuery, type Density } from "./filters";
 import { projectColor, providerColor } from "./palette";
 import { PinButton, usePins } from "./pins";
@@ -50,6 +51,7 @@ interface PinboardViewProps extends Pick<PluginScreenProps, "theme" | "layout" |
   density: Density;
   live: AgentLiveMap;
   appActive: boolean;
+  onShowDashboard: () => void;
   onShowGrid: () => void;
   onShowProjects: () => void;
   onShowTimeline: () => void;
@@ -57,7 +59,7 @@ interface PinboardViewProps extends Pick<PluginScreenProps, "theme" | "layout" |
 
 /** The pinned sessions of every host as the grid's cards. Its filters are its own, not the grid's. */
 export function PinboardView({
-  theme, layout, navigation, host, density, live, appActive, onShowGrid, onShowProjects, onShowTimeline,
+  theme, layout, navigation, host, density, live, appActive, onShowDashboard, onShowGrid, onShowProjects, onShowTimeline,
 }: PinboardViewProps) {
   const { colors } = theme;
   const { keys, status } = usePins();
@@ -259,6 +261,7 @@ export function PinboardView({
             <Text style={{ color: colors.foregroundMuted, fontWeight: "400" }}>{filtered ? `  ${shown.length} of ${items.length}` : `  ${items.length}`}</Text>
           </Text>
           <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
+            <DashboardChip theme={theme} onPress={onShowDashboard} />
             {action("Projects", "Folder", onShowProjects)}
             {action("Timeline", "CalendarClock", onShowTimeline)}
             {action("Show Grid", "LayoutGrid", onShowGrid)}

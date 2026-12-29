@@ -4,6 +4,7 @@ import { NextWaitingScreen } from "./client/next-waiting-screen";
 import { GridScreen } from "./client/grid-screen";
 import { PIN_SCREEN, PinScreen, runPinAction } from "./client/pin-action";
 import { PinBadge, PinPill } from "./client/pin-surfaces";
+import { addNoteSource } from "./client/note-source";
 import { addPinSource } from "./client/pin-source";
 import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
@@ -19,9 +20,18 @@ export default function contribute(client: PluginClientContext) {
     addCacheSource(client),
     addUnlistedSource(client),
     addPinSource(client),
+    addNoteSource(client),
     client.addScreen({ id: "grid", title: "Session grid", Component: GridScreen }),
     client.addSettingsScreen({ id: "settings", title: "Session grid", icon: "LayoutGrid", Component: GridSettingsScreen }),
     client.addScreen({ id: "stats", title: "Session stats", Component: StatsScreen }),
+    client.addCommandCenterItem({
+      id: "open-todo",
+      title: "Open session dashboard",
+      icon: "LayoutDashboard",
+      context: "global",
+      keywords: ["todo", "to-do", "next", "summary", "할 일"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: "grid", params: { view: "dashboard", at: String(Date.now()) } }),
+    }),
     client.addScreen({ id: NEXT_WAITING_SCREEN, title: "Next waiting session", Component: NextWaitingScreen }),
     client.addAction({
       id: "next-waiting",

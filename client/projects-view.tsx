@@ -6,6 +6,7 @@ import { Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { PROJECTS_PREFERENCES } from "../shared/preferences";
 import { Chip } from "./chip";
+import { DashboardChip } from "./dashboard-view";
 import { clockTime, matchesQuery } from "./filters";
 import { projectColor, withAlpha } from "./palette";
 import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
@@ -59,13 +60,14 @@ interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout"> 
   host: string | null;
   onHost: (hostId: string | null) => void;
   onOpen: (target: TimelineTarget) => void;
+  onShowDashboard: () => void;
   onShowGrid: () => void;
   onShowTimeline: () => void;
   onShowPinboard: () => void;
 }
 
 /** One card per project on every host, from the same sessions as the timeline. */
-export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
+export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onShowDashboard, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
@@ -140,6 +142,7 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
           ))}
           <View style={[filterRow, { marginLeft: "auto", flexShrink: 1 }]}>
             {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
+            <DashboardChip theme={theme} onPress={onShowDashboard} />
             {action("Pinboard", "Pin", onShowPinboard)}
             {action("Timeline", "CalendarClock", onShowTimeline)}
             {action("Show Grid", "LayoutGrid", onShowGrid)}

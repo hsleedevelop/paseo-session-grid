@@ -23,6 +23,8 @@ export interface SessionRow {
   archivedAt: string | null;
   /** When the session was last prompted, or created when it never was. Orders and dates the row. */
   at: string;
+  /** When it last began to need attention, until it is opened. */
+  attentionAt: string | null;
 }
 
 /** The fields read from a listed agent; the SDK's agent satisfies it. */
@@ -40,6 +42,7 @@ export interface ListedSession {
   archivedAt?: string | null;
   requiresAttention?: boolean;
   attentionReason?: string | null;
+  attentionTimestamp?: string | null;
   pendingPermissions: readonly unknown[];
   background?: boolean;
 }
@@ -82,6 +85,7 @@ export function toSessionRow(hostId: string, agent: ListedSession, project: List
     archivedAt: agent.archivedAt ?? null,
     // Not `updatedAt`: archiving a session moves it, which would pile old sessions onto that day.
     at: agent.lastUserMessageAt ?? agent.createdAt,
+    attentionAt: agent.requiresAttention ? (agent.attentionTimestamp ?? null) : null,
   };
 }
 

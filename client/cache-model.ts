@@ -28,6 +28,10 @@ export function liveCaches(caches: Iterable<readonly [string, CacheEntry]>, now:
   return live;
 }
 
+/** "Most to lose" for two sessions that may have no live cache; those without one come last. */
+export const compareLoss = (a: CacheLeft | undefined, b: CacheLeft | undefined): number =>
+  a && b ? ORDER.loss(a, b) : Number(b !== undefined) - Number(a !== undefined);
+
 const CYCLE: readonly CacheSort[] = [null, "low", "high", "loss"];
 export const nextCacheSort = (sort: CacheSort): CacheSort => CYCLE[(CYCLE.indexOf(sort) + 1) % CYCLE.length]!;
 

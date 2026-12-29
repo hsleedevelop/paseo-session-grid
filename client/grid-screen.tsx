@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { Text, View, type FlatList as NativeFlatList, type ViewToken } from "react-native";
 import { AgentTile } from "./agent-tile";
 import { AnswerDialog, type OpenRequest } from "./answer-actions";
+import { DashboardChip, DashboardView } from "./dashboard-view";
 import { splitByCache } from "./cache-model";
 import { Chip } from "./chip";
 import {
@@ -125,7 +126,7 @@ function SessionScreen(props: PluginScreenProps) {
       gridOffset.current = 0;
       setPrefs({ status: statusParam as RadioStatus, kind: null, session: null, provider: null, ...showView("grid") });
     }
-    if (viewParam === "grid" || viewParam === "projects" || viewParam === "timeline" || viewParam === "pinboard") {
+    if (viewParam === "grid" || viewParam === "projects" || viewParam === "timeline" || viewParam === "pinboard" || viewParam === "dashboard") {
       setTimelineTarget(null);
       setPrefs(showView(viewParam));
     }
@@ -245,6 +246,7 @@ function SessionScreen(props: PluginScreenProps) {
               onPress={() => openScreen(nextWaitingScreen())}
             />
           ) : null}
+          <DashboardChip theme={theme} onPress={() => openView("dashboard")} />
           <Chip
             theme={theme}
             label="Pinboard"
@@ -388,6 +390,7 @@ function SessionScreen(props: PluginScreenProps) {
         theme={theme}
         layout={layout}
         navigation={navigation}
+        onShowDashboard={() => openView("dashboard")}
         target={timelineTarget}
         onShowGrid={() => openView("grid")}
         onShowProjects={() => openView("projects")}
@@ -400,10 +403,24 @@ function SessionScreen(props: PluginScreenProps) {
       <ProjectsView
         theme={theme}
         layout={layout}
+        onShowDashboard={() => openView("dashboard")}
         host={prefs.host}
         onHost={(serverId) => setPrefs({ host: serverId })}
         onOpen={(target) => openView("timeline", target)}
         onShowGrid={() => openView("grid")}
+        onShowTimeline={() => openView("timeline")}
+        onShowPinboard={() => openView("pinboard")}
+      />
+    );
+  }
+  if (prefs.dashboard) {
+    return (
+      <DashboardView
+        theme={theme}
+        layout={layout}
+        navigation={navigation}
+        onShowGrid={() => openView("grid")}
+        onShowProjects={() => openView("projects")}
         onShowTimeline={() => openView("timeline")}
         onShowPinboard={() => openView("pinboard")}
       />
@@ -415,6 +432,7 @@ function SessionScreen(props: PluginScreenProps) {
         theme={theme}
         layout={layout}
         navigation={navigation}
+        onShowDashboard={() => openView("dashboard")}
         host={host}
         density={prefs.density}
         live={live}

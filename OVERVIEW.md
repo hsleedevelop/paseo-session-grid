@@ -54,6 +54,20 @@ The **Pinboard** chip or **Open session pinboard** in the Command Center shows t
 
 Each host keeps the pins of its own sessions, so every device connected to it shows the same ones, and a change shows on the others right away. While a host is disconnected its pins cannot be changed. Pins for a host without this plugin, or with a version before 1.15, stay on the device; once the host has it, they move there. They are separate from the workspace pins in Paseo's sidebar.
 
+## Dashboard
+
+The dashboard puts the open sessions of every connected host in the order to deal with them. It is in Korean, and its **Dashboard** chip appears once a connected host has a notes file. **Open session dashboard** in the Command Center opens it too.
+
+1. Before the cache is lost: sessions that wait for an approval or failed, then to-dos with a live prompt cache in the **most to lose** order.
+2. Not finished yet: to-dos that only need an answer, those where you have something to do first, sessions that wait for someone else, and to-dos left alone for two days. Important ones, pinned sessions and the latest come first. **프로젝트별** groups them by project instead.
+3. Ready to close.
+
+Each row has what is left to do and whether the session's folder is committed, pushed, merged and still needed as a worktree. A change request opens in the browser. Sections and groups collapse from their title, and each device remembers which. The arrow at the end of a row shows a long note whole.
+
+Pressing a suggested answer opens it for editing. Choose several rows to edit and send their answers together, or to ask one session of yours to tidy up and archive the finished ones. Nothing is sent or closed before the button in the dialog, and the plugin itself deletes nothing.
+
+The plugin does not write the notes. It reads `plugin-data/grid-view/notes.json` in the Paseo home of each host, which a script or an agent of yours keeps, and shows a change within a few seconds. Statuses, unread marks and prompt cache times are live, as in the grid. When a session went on after its note was written, the note is marked as old and its answer is taken away.
+
 ## Lobby floors
 
 Open **Show Lobby → Rooms** for one quarter-view pixel office per project, using the same Agent Lab art and palette as Floors. Workspaces and branches sharing the same SDK project ref share a room; projects with the same name or on different hosts stay separate. Each agent keeps its desk when its status or the current search/filter changes. Sessions without workspace metadata remain in a temporary workspace room until metadata arrives. Choose a desk to open its session. Six desks fit in each room; **More sessions** keeps additional sessions accessible. Two rooms fit on each row. In Rooms and Floors, characters type, shift or nod in place, following the system’s reduced motion setting.
