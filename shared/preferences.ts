@@ -93,7 +93,12 @@ export const DASHBOARD_PREFERENCES = defineSettings({
   version: 1,
   schema: z.object({
     order: z.enum(["priority", "project"]).catch("priority"),
+    /** The same threads as cards or as a list. */
+    layout: z.enum(["cards", "list"]).catch("cards"),
     folded: z.array(z.string()).catch(["stuck", "running", "unwritten"]),
+    host: z.string().nullable().catch(null),
+    project: z.string().nullable().catch(null),
+    flags: z.array(z.enum(["unread", "important", "pinned", "uncommitted", "unpushed"])).catch([]),
   }),
 });
 

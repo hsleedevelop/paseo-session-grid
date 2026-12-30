@@ -1,12 +1,13 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { getPaseoClient, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Icon, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { DASHBOARD_PREFERENCES } from "../shared/preferences";
 import type { CacheLeft } from "./cache-model";
 import { Chip } from "./chip";
+import { fillComposer } from "./composer-source";
 import { gitBadges, removal, type GitBadge, type Tone } from "./git-state";
 import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
@@ -14,7 +15,8 @@ import { useHostPins } from "./pin-source";
 import { CacheLabel, SessionNotices, stateColor } from "./session-parts";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
-import { byProject, foldersInUse, isImportant, textParts, todoBoard, type TodoItem, type TodoSection } from "./todo-model";
+import { buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
+import { foldersInUse, isImportant, textParts, todoBoard, type TodoItem, type TodoSection } from "./todo-model";
 import { useAppActive } from "./use-app-active";
 import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
@@ -29,12 +31,29 @@ const OPEN_GROUPS: readonly { section: TodoSection; title: string }[] = [
   { section: "waiting", title: "기다리는 중" },
   { section: "stuck", title: "이틀 넘게 멈춤" },
 ];
-const DEFAULTS: z.infer<typeof DASHBOARD_PREFERENCES.schema> = { order: "priority", folded: ["stuck", "running", "unwritten"] };
-const ORDERS = [["priority", "우선순위"], ["project", "프로젝트별"]] as const;
+const DEFAULTS: z.infer<typeof DASHBOARD_PREFERENCES.schema> = {
+  order: "priority",
+  layout: "cards",
+  folded: ["stuck", "running", "unwritten"],
+  host: null,
+  project: null,
+  flags: [],
+};
+const NO_FILTERS = { host: null, project: null, flags: [] };
+const FLAGS: readonly (readonly [Flag, string])[] = [
+  ["unread", "Unread"],
+  ["important", "Important"],
+  ["pinned", "Pinned"],
+  ["uncommitted", "Uncommitted"],
+  ["unpushed", "Unmerged"],
+];
+const PROJECT_CHIPS = 8;
+/** Thread cards stand side by side from this width. */
+const TWO_COLUMNS = 1080;
+const ORDERS = [["priority", "Priority"], ["project", "By project"]] as const;
+const LAYOUTS = [["cards", "Cards", "LayoutGrid"], ["list", "List", "Rows3"]] as const;
 const COLUMNS = { session: 3, todo: 5, commit: 92, push: 138, folder: 96 } as const;
 const CHECK_WIDTH = 20;
-/** The width of the button that shows a row in full. */
-const MORE_WIDTH = 22;
 /** Below this the Git columns move under the text. */
 const WIDE = 900;
 const row = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 } as const;
@@ -70,7 +89,11 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const appActive = useAppActive();
   const caches = useCacheTimes(appActive);
   const now = useNow(appActive);
-  const [{ order, folded }, setPreferences] = useDevicePreferences(DASHBOARD_PREFERENCES, DEFAULTS);
+  const [{ order, layout: shape, folded, ...filters }, setPreferences] = useDevicePreferences(DASHBOARD_PREFERENCES, DEFAULTS);
+  const [query, setQuery] = useState("");
+  const [allProjects, setAllProjects] = useState(false);
+  /** Answers sent from here, until the session has a new note: a second press must not send them again. */
+  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [replying, setReplying] = useState<readonly TodoItem[] | null>(null);
   const [closing, setClosing] = useState<readonly TodoItem[] | null>(null);
@@ -78,16 +101,51 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const wide = !layout.compact && width >= WIDE;
 
   const isPinned = ({ hostId, agentId }: SessionRow) => pins.get(hostId)?.has(agentId) ?? false;
+  const hostLabel = (hostId: string) => hosts.find((h) => h.serverId === hostId)?.label ?? hostId;
   const board = todoBoard(rows, notes, isPinned, ({ agentId }) => caches.live.get(agentId), now);
-  const of = (section: TodoSection) => board.get(section) ?? [];
-  const unfinished = OPEN_GROUPS.flatMap(({ section }) => of(section));
+  const factsOf = ({ row: session, note, outdated }: TodoItem) => {
+    const badges = gitBadges(notes.git[session.agentId]);
+    const git = notes.git[session.agentId];
+    const flags: (Flag | false)[] = [
+      session.state === "finished" && "unread",
+      note !== null && !outdated && note.important && "important",
+      isPinned(session) && "pinned",
+      git?.isGit === true && git.worktree && git.dirty === true && "uncommitted",
+      git?.isGit === true && git.pr?.state !== "merged" && (git.remote === null || git.unpushed > 0 || git.pr?.state === "open" || (git.worktree && git.ahead > 0)) && "unpushed",
+    ];
+    return {
+      row: session,
+      words: [note?.name, session.title, session.project, session.workspace, session.branch, note?.action, note?.todo, note?.state, note?.reply, badges.commit?.text, badges.push?.text, ...(git?.isGit && git.pr ? [git.pr.title, `!${git.pr.number} #${git.pr.number}`] : []), note?.target ? `${note.target} !${note.target.split(" ").at(-1)} #${note.target.split(" ").at(-1)}` : null],
+      flags: new Set(flags.filter((flag) => flag !== false)),
+    };
+  };
+  const chosenHost = filters.host !== null && hosts.some((h) => h.serverId === filters.host) ? filters.host : null;
+  const filter = { ...filters, host: chosenHost, query: query.trim() };
+  const filtered = filter.query !== "" || chosenHost !== null || filter.project !== null || filter.flags.length > 0;
+  const found = (item: TodoItem, ignore: Partial<typeof filter> = {}) => matches(factsOf(item), { ...filter, ...ignore });
+  const of = (section: TodoSection) => (board.get(section) ?? []).filter((item) => found(item));
+  const allThreads = buildThreads(board, notes);
+  // A thread stays whole when one of its sessions is found, so its order can still be read.
+  const threads = allThreads.filter(({ members }) => members.some(({ item }) => found(item)));
+  const urgent = threads.filter(({ section }) => section === "now");
+  const unfinished = threads.filter(({ section }) => section !== "now");
   const toClose = of("close");
-  const inUse = foldersInUse(rows, toClose, notes.git);
-  const answerable = [...of("now"), ...unfinished].filter((item) => replyOf(item));
+  const allShownChosen = toClose.every((item) => chosen.has(choiceOf(item)));
+  const inUse = foldersInUse(rows, board.get("close") ?? [], notes.git);
+  const everyItem = [...board.values()].flat();
+  const shownProjects = [...new Set([...everyItem.map((item) => item.row.project), ...(filter.project === null ? [] : [filter.project])])]
+    .map((name) => ({ name, count: everyItem.filter((item) => item.row.project === name && found(item, { project: null })).length }))
+    .filter(({ name, count }) => count > 0 || name === filter.project)
+    // The chosen one stays in view.
+    .sort((left, right) => Number(right.name === filter.project) - Number(left.name === filter.project) || right.count - left.count || left.name.localeCompare(right.name));
+  const isSent = (item: TodoItem) => sent.has(choiceOf(item));
+  // From everything, not only what the filters show, so sessions can be chosen with one filter after another.
+  const answerable = allThreads.flatMap(({ members }) => members.filter(({ role, item }) => role === "own" && replyOf(item) && !isSent(item)).map(({ item }) => item));
+  const closable = board.get("close") ?? [];
   const answers = answerable.filter((item) => chosen.has(choiceOf(item)));
-  const closes = toClose.filter((item) => chosen.has(choiceOf(item)));
+  const closes = closable.filter((item) => chosen.has(choiceOf(item)));
   // A session that went on or was archived leaves the selection for good, also when it comes back.
-  const selectable = [...answerable, ...toClose].map(choiceOf).join(",");
+  const selectable = [...answerable, ...closable].map(choiceOf).join(",");
   useEffect(() => {
     const valid = new Set(selectable.split(","));
     setChosen((all) => ([...all].every((key) => valid.has(key)) ? all : new Set([...all].filter((key) => valid.has(key)))));
@@ -99,25 +157,34 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
     theme,
     item,
     cache: caches.live.get(item.row.agentId),
-    host: hosts.length > 1 ? (hosts.find((h) => h.serverId === item.row.hostId)?.label ?? item.row.hostId) : null,
+    host: hosts.length > 1 ? hostLabel(item.row.hostId) : null,
     pinned: isPinned(item.row),
     onOpen: navigation ? () => navigation.openAgent({ agentId: item.row.agentId, serverId: item.row.hostId }) : undefined,
   });
-  const line = (item: TodoItem, showProject: boolean, closable = false) => (
-    <TodoRow
-      key={item.row.key}
-      {...common(item)}
-      git={notes.git[item.row.agentId]}
-      inUse={inUse(item.row)}
-      showProject={showProject}
-      wide={wide}
-      chosen={chosen.has(choiceOf(item))}
-      onChoose={closable ? notes.closer !== null : replyOf(item) !== ""}
-      finished={closable}
-      choose={(on) => choose([choiceOf(item)], on)}
-      onReply={() => setReplying([item])}
-    />
-  );
+  const threadProps = (thread: Thread) => ({
+    theme,
+    thread,
+    git: notes.git,
+    propsOf: common,
+    isChosen: (item: TodoItem) => chosen.has(choiceOf(item)),
+    choose: (item: TodoItem, on: boolean) => choose([choiceOf(item)], on),
+    isSent,
+    onSent: (item: TodoItem) => setSent((all) => new Set([...all, choiceOf(item)])),
+  });
+  const threadList = (list: readonly Thread[]) =>
+    shape === "list" ? (
+      <RowTable theme={theme} wide={wide} text="하실 일">
+        {list.map((thread) => <ThreadLines key={thread.key} {...threadProps(thread)} wide={wide} />)}
+      </RowTable>
+    ) : (
+      <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
+        {intoColumns(list, !layout.compact && width >= TWO_COLUMNS ? 2 : 1, ({ members, mr }) => members.length + (mr ? 0.5 : 0) + 0.3).map((column, index) => (
+          <View key={index} style={{ flex: 1, minWidth: 0, gap: 12 }}>
+            {column.map((thread) => <ThreadCard key={thread.key} {...threadProps(thread)} />)}
+          </View>
+        ))}
+      </View>
+    );
   /** What a header needs to collapse its part. `key` names the part in the saved list. */
   const fold = (key: string) => ({
     expanded: !folded.includes(key),
@@ -127,6 +194,11 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
     <Chip theme={theme} label={label} leading={<Icon name={icon} size={13} color={colors.accent} />} selected={false} onPress={onPress} />
   );
   const muted = { color: colors.foregroundMuted, fontSize: 13 } as const;
+  const projectOf = ({ members }: Thread) => members[0]!.item.row.project;
+  const groups: { key: string; title: string; dot?: string; list: Thread[] }[] =
+    order === "project"
+      ? [...new Set(unfinished.map(projectOf))].map((name) => ({ key: `project:${name}`, title: name, dot: projectColor(name), list: unfinished.filter((thread) => projectOf(thread) === name) }))
+      : OPEN_GROUPS.map(({ section, title }) => ({ key: section, title, list: unfinished.filter((thread) => thread.section === section) })).filter(({ list }) => list.length > 0);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
@@ -135,7 +207,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           {notes.available ? `요약 확인 ${new Date(notes.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}` : "연결된 Mac에 요약 파일이 없습니다."}
         </Text>
         <View style={[row, { marginLeft: "auto", flexShrink: 1 }]}>
-          {action(loading ? "읽는 중…" : "새로고침", "RefreshCw", refresh)}
+          {action(loading ? "Loading…" : "Refresh", "RefreshCw", refresh)}
           {action("Pinboard", "Pin", onShowPinboard)}
           {action("Projects", "Folder", onShowProjects)}
           {action("Timeline", "CalendarClock", onShowTimeline)}
@@ -146,13 +218,45 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
         <View style={{ gap: 6 }}>
           <SessionNotices theme={theme} sessions={sessions} host={null} />
           {notes.error ? <Text style={{ color: colors.statusDanger, fontSize: 12 }}>요약 파일을 읽지 못해 이전 요약을 보여 드립니다.</Text> : null}
+          <View style={row}>
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search names, to-dos, MR numbers, branches…"
+              placeholderTextColor={colors.foregroundMuted}
+              accessibilityLabel="Search the dashboard"
+              autoCorrect={false}
+              autoCapitalize="none"
+              style={{ flexGrow: 1, flexBasis: layout.compact ? "100%" : 240, maxWidth: layout.compact ? undefined : 420, color: colors.foreground, backgroundColor: colors.surface1, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, fontSize: 13 }}
+            />
+            {hosts.length > 1
+              ? hosts.map(({ serverId, label }) => (
+                  <Chip key={serverId} theme={theme} label={label} count={everyItem.filter((item) => item.row.hostId === serverId && found(item, { host: null })).length} selected={chosenHost === serverId} onPress={() => setPreferences({ host: chosenHost === serverId ? null : serverId })} />
+                ))
+              : null}
+            {FLAGS.map(([flag, label]) => {
+              const on = filter.flags.includes(flag);
+              const others = filter.flags.filter((other) => other !== flag);
+              return <Chip key={flag} theme={theme} label={label} count={everyItem.filter((item) => found(item, { flags: [...others, flag] })).length} selected={on} onPress={() => setPreferences({ flags: on ? others : [...others, flag] })} />;
+            })}
+            {LAYOUTS.map(([value, label, icon]) => (
+              <Chip key={value} theme={theme} label={label} leading={<Icon name={icon} size={13} color={shape === value ? colors.accentForeground : colors.accent} />} selected={shape === value} onPress={() => setPreferences({ layout: value })} />
+            ))}
+            {filtered ? action("Clear filters", "X", () => { setQuery(""); setPreferences(NO_FILTERS); }) : null}
+          </View>
+          <View style={row}>
+            {shownProjects.slice(0, allProjects ? undefined : PROJECT_CHIPS).map(({ name, count }) => (
+              <Chip key={name} theme={theme} label={name} count={count} dotColor={projectColor(name)} tint={projectColor(name)} selected={filter.project === name} onPress={() => setPreferences({ project: filter.project === name ? null : name })} />
+            ))}
+            {shownProjects.length > PROJECT_CHIPS ? <Chip theme={theme} label={allProjects ? "Show less" : `+${shownProjects.length - PROJECT_CHIPS} more`} selected={false} onPress={() => setAllProjects(!allProjects)} /> : null}
+          </View>
         </View>
 
-        <Section theme={theme} step={1} title="캐시가 사라지기 전에" count={of("now").length} {...fold("step1")} color={colors.statusDanger}>
-          {of("now").length === 0 ? (
-            <Text style={muted}>{loading && rows.length === 0 ? "세션을 읽는 중입니다." : "급한 것이 없습니다."}</Text>
+        <Section theme={theme} step={1} title="캐시가 사라지기 전에" count={urgent.length} {...fold("step1")} color={colors.statusDanger}>
+          {urgent.length === 0 ? (
+            <Text style={muted}>{loading && rows.length === 0 ? "세션을 읽는 중입니다." : filtered ? "찾는 것이 없습니다." : "급한 것이 없습니다."}</Text>
           ) : (
-            <Table theme={theme} wide={wide} todo="하실 일">{of("now").map((item) => line(item, true))}</Table>
+            threadList(urgent)
           )}
         </Section>
 
@@ -167,29 +271,13 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
             <Chip key={value} theme={theme} label={label} selected={order === value} onPress={() => setPreferences({ order: value })} />
           ))}
         >
-          {unfinished.length === 0 ? (
-            <Text style={muted}>모두 마무리됐습니다.</Text>
-          ) : (
-            <Table theme={theme} wide={wide} todo="하실 일">
-              {order === "project"
-                ? byProject(unfinished).map(({ project, items }) => (
-                    <View key={project}>
-                      <GroupHead theme={theme} title={project} count={items.length} dot={projectColor(project)} {...fold(`project:${project}`)} />
-                      {folded.includes(`project:${project}`) ? null : items.map((item) => line(item, false))}
-                    </View>
-                  ))
-                : OPEN_GROUPS.map(({ section, title }) => {
-                    const items = of(section);
-                    if (items.length === 0) return null;
-                    return (
-                      <View key={section}>
-                        <GroupHead theme={theme} title={title} count={items.length} {...fold(section)} />
-                        {folded.includes(section) ? null : items.map((item) => line(item, true))}
-                      </View>
-                    );
-                  })}
-            </Table>
-          )}
+          {unfinished.length === 0 ? <Text style={muted}>{filtered ? "찾는 것이 없습니다." : "모두 마무리됐습니다."}</Text> : null}
+          {groups.map(({ key, title, dot, list }) => (
+            <View key={key} style={{ gap: 10 }}>
+              <GroupHead theme={theme} title={title} count={list.length} dot={dot} {...fold(key)} />
+              {folded.includes(key) ? null : threadList(list)}
+            </View>
+          ))}
         </Section>
 
         <Section
@@ -203,14 +291,30 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
             notes.closer && toClose.length > 0 ? (
               <Chip
                 theme={theme}
-                label={closes.length === toClose.length ? "선택 풀기" : "모두 선택"}
+                label={allShownChosen ? "Deselect all" : "Select all"}
                 selected={false}
-                onPress={() => choose(toClose.map(choiceOf), closes.length !== toClose.length)}
+                onPress={() => choose(toClose.map(choiceOf), !allShownChosen)}
               />
             ) : null
           }
         >
-          {toClose.length === 0 ? <Text style={muted}>닫을 세션이 없습니다.</Text> : <Table theme={theme} wide={wide} todo="한 일">{toClose.map((item) => line(item, true, true))}</Table>}
+          {toClose.length === 0 ? (
+            <Text style={muted}>{filtered ? "찾는 것이 없습니다." : "닫을 세션이 없습니다."}</Text>
+          ) : (
+            <RowTable theme={theme} wide={wide} text="한 일">
+              {toClose.map((item) => (
+                <CloseRow
+                  key={item.row.key}
+                  {...common(item)}
+                  git={notes.git[item.row.agentId]}
+                  inUse={inUse(item.row)}
+                  wide={wide}
+                  chosen={chosen.has(choiceOf(item))}
+                  choose={notes.closer ? (on) => choose([choiceOf(item)], on) : undefined}
+                />
+              ))}
+            </RowTable>
+          )}
         </Section>
 
         {(["running", "unwritten"] as const).map((section) => {
@@ -237,7 +341,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           </View>
         </View>
       ) : null}
-      {replying ? <ReplyDialog theme={theme} items={replying} onSent={(keys) => choose(keys, false)} onClose={() => setReplying(null)} /> : null}
+      {replying ? <ReplyDialog theme={theme} items={replying} onSent={(keys) => { choose(keys, false); setSent((all) => new Set([...all, ...keys])); }} onClose={() => setReplying(null)} /> : null}
       {closing && notes.closer ? (
         <CloseDialog theme={theme} items={closing} git={notes.git} inUse={inUse} closer={notes.closer} onSent={(keys) => choose(keys, false)} onClose={() => setClosing(null)} />
       ) : null}
@@ -265,7 +369,7 @@ function Section(props: { theme: PluginTheme; step: number; title: string; count
   );
 }
 
-function Table({ theme, wide, todo, children }: { theme: PluginTheme; wide: boolean; todo: string; children: ReactNode }) {
+function RowTable({ theme, wide, text, children }: { theme: PluginTheme; wide: boolean; text: string; children: ReactNode }) {
   const { colors } = theme;
   const cell = (style: { flex: number } | { width: number }, text: string) => <Text style={{ ...style, color: colors.foregroundMuted, fontSize: 11 }}>{text}</Text>;
   return (
@@ -274,11 +378,10 @@ function Table({ theme, wide, todo, children }: { theme: PluginTheme; wide: bool
         <View style={{ flexDirection: "row", gap: 14, paddingHorizontal: 14, paddingVertical: 7 }}>
           <View style={{ width: CHECK_WIDTH }} />
           {cell({ flex: COLUMNS.session }, "세션")}
-          {cell({ flex: COLUMNS.todo }, todo)}
+          {cell({ flex: COLUMNS.todo }, text)}
           {cell({ width: COLUMNS.commit }, "커밋")}
           {cell({ width: COLUMNS.push }, "push·MR")}
           {cell({ width: COLUMNS.folder }, "worktree")}
-          <View style={{ width: MORE_WIDTH }} />
         </View>
       ) : null}
       {children}
@@ -294,11 +397,11 @@ function GroupHead(props: { theme: PluginTheme; title: string; count: number; do
       accessibilityRole="button"
       accessibilityState={{ expanded }}
       onPress={onToggle}
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 7, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}
     >
       <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={14} color={colors.foregroundMuted} />
       {dot ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} /> : null}
-      <Text style={{ color: colors.foreground, fontSize: 12, fontWeight: "600" }}>
+      <Text style={{ color: colors.foreground, fontSize: 13, fontWeight: "600" }}>
         {title}
         <Text style={{ color: colors.foregroundMuted, fontWeight: "400" }}>{`  ${count}`}</Text>
       </Text>
@@ -379,88 +482,333 @@ function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject }: 
   );
 }
 
-/** What to do stands out; the rest is quiet and cut short until the row is opened. */
-function TodoRow({ git, inUse, wide, chosen, onChoose, finished, choose, onReply, ...props }: ItemProps & {
+interface ThreadProps {
+  theme: PluginTheme;
+  thread: Thread;
+  git: Notes["git"];
+  propsOf: (item: TodoItem) => ItemProps;
+  isChosen: (item: TodoItem) => boolean;
+  choose: (item: TodoItem, on: boolean) => void;
+  isSent: (item: TodoItem) => boolean;
+  onSent: (item: TodoItem) => void;
+}
+
+/** The change request's own state, shown once for the thread. */
+function requestBadge({ mr, members }: Thread, git: Notes["git"]): GitBadge | null {
+  const states = mr ? members.map(({ item }) => git[item.row.agentId]).filter((state) => state?.isGit && state.pr && isSameRequest(state.pr.url, mr.url)) : [];
+  // From a folder that has everything the request has, when there is one.
+  const state = states.find((state) => state?.isGit && state.unpushed === 0) ?? states[0];
+  return state ? gitBadges(state, false).push : null;
+}
+
+/** A session's own push state, unless the thread's head already says it. */
+function memberPush(git: GitState | undefined, mr: Thread["mr"], head: GitBadge | null): GitBadge | null {
+  const { push } = gitBadges(git, false);
+  return mr && push?.url && isSameRequest(push.url, mr.url) && push.text === head?.text ? null : push;
+}
+
+function ThreadHead({ theme, thread, badge }: { theme: PluginTheme; thread: Thread; badge: GitBadge | null }) {
+  const { colors } = theme;
+  const { mr, members } = thread;
+  const project = members[0]!.item.row.project;
+  return (
+    <View style={{ gap: 4 }}>
+      {mr ? (
+        <Pressable accessibilityRole="link" accessibilityLabel={`${mr.label}, 브라우저에서 열기`} onPress={() => void Linking.openURL(mr.url)}>
+          <Text numberOfLines={2} style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>
+            <Text style={{ color: colors.accent, fontWeight: "600" }}>{mr.label}</Text>
+            {mr.title ? `  ${mr.title}` : ""}
+          </Text>
+        </Pressable>
+      ) : null}
+      <View style={[row, { gap: 10 }]}>
+        <Text style={{ color: projectColor(project), fontSize: 11 }}>{project}</Text>
+        {badge ? <Text style={{ color: toneColor(theme, badge.tone), fontSize: 11 }}>{badge.text.replace(`${mr!.label} `, "")}</Text> : null}
+        {members.length > 1 ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{`세션 ${members.length}개`}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function Unlocks({ theme, unlocks, propsOf }: { theme: PluginTheme; unlocks: Thread["unlocks"]; propsOf: ThreadProps["propsOf"] }) {
+  const { colors } = theme;
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>이 일이 끝나면 할 수 있는 것</Text>
+      {unlocks.map(({ label, item }) => (
+        <Pressable key={`${item.row.key}:${label}`} accessibilityRole="link" accessibilityLabel={`${nameOf(item)} 열기`} onPress={propsOf(item).onOpen} style={{ flexDirection: "row", gap: 6 }}>
+          <View style={{ paddingTop: 3 }}><Icon name="CornerDownRight" size={12} color={colors.statusWarning} /></View>
+          <Text style={{ flexShrink: 1, color: colors.foreground, fontSize: 12, lineHeight: 18 }}>
+            {label}
+            <Text style={{ color: colors.foregroundMuted }}>{`  ${nameOf(item)}`}</Text>
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** One piece of work: its change request, and the sessions on it in the order they can go on. */
+function ThreadCard(props: ThreadProps) {
+  const { theme, thread, git, propsOf } = props;
+  const { colors } = theme;
+  const { mr, members, unlocks } = thread;
+  const badge = requestBadge(thread, git);
+  return (
+    <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface1, padding: 14, gap: 12 }}>
+      {mr || members.length > 1 ? <ThreadHead theme={theme} thread={thread} badge={badge} /> : null}
+      <View>
+        {members.map((member, index) => <ThreadRow key={member.item.row.key} {...memberProps(props, member, index, badge)} />)}
+      </View>
+      {unlocks.length > 0 ? <View style={{ paddingTop: 10, borderTopWidth: 1, borderColor: colors.border }}><Unlocks theme={theme} unlocks={unlocks} propsOf={propsOf} /></View> : null}
+    </View>
+  );
+}
+
+/** The same thread as rows of a table: its head, then its sessions on one rail. */
+function ThreadLines({ wide, ...props }: ThreadProps & { wide: boolean }) {
+  const { theme, thread, git, propsOf } = props;
+  const { colors } = theme;
+  const { mr, members, unlocks } = thread;
+  const badge = requestBadge(thread, git);
+  const joined = mr !== null || members.length > 1;
+  return (
+    <View style={{ borderTopWidth: 1, borderColor: colors.border }}>
+      {joined ? <View style={{ paddingHorizontal: 14, paddingVertical: 8, backgroundColor: colors.surface1 }}><ThreadHead theme={theme} thread={thread} badge={badge} /></View> : null}
+      <View style={{ paddingHorizontal: 14, paddingVertical: 11 }}>
+        {members.map((member, index) => <ThreadRow key={member.item.row.key} {...memberProps(props, member, index, badge)} columns={wide} list />)}
+      </View>
+      {unlocks.length > 0 ? <View style={{ paddingLeft: wide ? 14 + CHECK_WIDTH + 14 : 14, paddingRight: 14, paddingBottom: 11 }}><Unlocks theme={theme} unlocks={unlocks} propsOf={propsOf} /></View> : null}
+    </View>
+  );
+}
+
+function memberProps({ thread: { mr, members }, git, propsOf, isChosen, choose, isSent, onSent }: ThreadProps, member: Member, index: number, head: GitBadge | null): ThreadRowProps {
+  const { item } = member;
+  const project = members[0]!.item.row.project;
+  return {
+    ...propsOf(item),
+    member,
+    git: git[item.row.agentId],
+    push: memberPush(git[item.row.agentId], mr, head),
+    showProject: (!mr && members.length === 1) || item.row.project !== project,
+    rail: members.length > 1 ? (index === members.length - 1 ? "last" : "middle") : null,
+    chosen: isChosen(item),
+    choose: (on) => choose(item, on),
+    sent: isSent(item),
+    onSent: () => onSent(item),
+  };
+}
+
+const QUIET_ROLE: Partial<Record<Member["role"], string>> = { running: "지금 작업 중", same: "같은 일, 다른 세션에서 처리", done: "끝남, 닫아도 됨" };
+
+interface ThreadRowProps extends ItemProps {
+  member: Member;
   git: GitState | undefined;
-  /** Another unfinished session works in the same folder. */
-  inUse: boolean;
+  push: GitBadge | null;
   showProject: boolean;
-  wide: boolean;
+  rail: "middle" | "last" | null;
   chosen: boolean;
-  /** The row can be chosen for the buttons at the bottom. */
-  onChoose: boolean;
-  finished: boolean;
   choose: (on: boolean) => void;
-  onReply: () => void;
-}) {
+  sent: boolean;
+  onSent: () => void;
+}
+
+/**
+ * A session in its thread. What to do stands out; one whose work is done elsewhere takes a line until it
+ * is opened. `columns` lays the same parts out as a table row, and `list` keeps the answer to a line.
+ */
+function ThreadRow({ member, git, push, rail, chosen, choose, sent, onSent, columns, list, ...props }: ThreadRowProps & { columns?: boolean; list?: boolean }) {
   const { theme, item } = props;
   const { colors } = theme;
   const { row: session, note, outdated } = item;
   const [full, setFull] = useState(false);
   const fresh = note && !outdated ? note : null;
-  const reply = replyOf(item);
+  const quiet = QUIET_ROLE[member.role];
+  const reply = member.role === "own" ? replyOf(item) : "";
   const fallback = session.state === "waiting" ? "세션을 열어 승인하거나 답해 주십시오." : session.state === "error" ? "세션을 열어 오류를 확인해 주십시오." : "요약을 준비하고 있습니다.";
-  const action = fresh ? fresh.action : fallback;
-  // A finished session has nothing to do, so what it did takes that place.
   const detail = fresh ? fresh.todo || fresh.state : (note?.state ?? "");
-  const badges = gitBadges(git, finished, inUse);
-  const lines = full ? undefined : 2;
-  const cells = [[COLUMNS.commit, badges.commit], [COLUMNS.push, badges.push], [COLUMNS.folder, badges.folder]] as const;
-  const check = (
-    <View style={{ width: CHECK_WIDTH }}>
-      {onChoose ? (
-        <Pressable accessibilityRole="checkbox" aria-checked={chosen} accessibilityLabel={`${nameOf(item)} 선택`} hitSlop={10} onPress={() => choose(!chosen)} style={{ paddingTop: 2 }}>
-          <Icon name={chosen ? "SquareCheckBig" : "Square"} size={16} color={chosen ? colors.accent : colors.foregroundMuted} />
+  const badges = gitBadges(git, false);
+  const tone = member.role === "own" ? colors.accent : member.role === "running" ? stateColor(theme, "running") : colors.foregroundMuted;
+  const toggle = () => setFull(!full);
+  const check = reply && !sent ? <CheckBox theme={theme} label={`${nameOf(item)} 선택`} on={chosen} onChange={choose} /> : null;
+  const work = (
+    <View style={{ gap: 4, minWidth: 0 }}>
+      {quiet ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={`${quiet}, ${full ? "줄이기" : "전체 보기"}`} accessibilityState={{ expanded: full }} hitSlop={6} onPress={toggle} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <Text style={{ color: tone, fontSize: 11 }}>{quiet}</Text>
+          {detail ? <Icon name={full ? "ChevronUp" : "ChevronDown"} size={12} color={tone} /> : null}
+        </Pressable>
+      ) : (
+        <>
+          {member.role === "next" ? <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{`이어서 · ${member.after.find(({ blocks }) => blocks)?.label ?? "앞 일이 끝난 뒤"}`}</Text> : null}
+          <Text selectable style={{ color: member.role === "next" ? colors.foregroundMuted : colors.foreground, fontSize: list ? 14 : 15, lineHeight: 21, fontWeight: "600" }}>{fresh ? fresh.action || nameOf(item) : fallback}</Text>
+        </>
+      )}
+      {!columns ? <SessionLine {...props} /> : null}
+      {detail && (!quiet || full) ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={full ? "줄이기" : "전체 보기"} accessibilityState={{ expanded: full }} onPress={toggle}>
+          <NoteText theme={theme} text={detail} muted lines={full ? undefined : list ? 1 : 2} />
         </Pressable>
       ) : null}
+      {full && fresh?.todo && fresh.state ? <NoteText theme={theme} text={`지금 상태: ${fresh.state}`} muted /> : null}
+      {member.after.filter(({ blocks }) => !blocks).map(({ label }) => (
+        <View key={label} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Icon name="CornerDownRight" size={12} color={colors.foregroundMuted} />
+          <Text style={{ flexShrink: 1, color: colors.foregroundMuted, fontSize: 12 }}>{`그다음: ${label}`}</Text>
+        </View>
+      ))}
+      {!columns && !quiet ? (
+        <View style={[row, { gap: 12 }]}>
+          <GitCell theme={theme} badge={badges.commit} />
+          <GitCell theme={theme} badge={push} />
+          <GitCell theme={theme} badge={badges.folder} />
+        </View>
+      ) : null}
+      {!reply ? null : sent ? (
+        <Text style={{ color: colors.statusSuccess, fontSize: 12 }}>답을 보냈습니다.</Text>
+      ) : list && !full ? (
+        // The whole answer shows before a button can send it.
+        <Pressable accessibilityRole="button" accessibilityLabel={`답 보기: ${reply}`} onPress={toggle} style={{ flexDirection: "row", gap: 6 }}>
+          <View style={{ paddingTop: 3 }}><Icon name="MessageCircleReply" size={12} color={colors.accent} /></View>
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.accent, fontSize: 12, lineHeight: 18 }}>{reply}</Text>
+        </Pressable>
+      ) : (
+        <Answer theme={theme} item={item} text={reply} onOpen={props.onOpen} onSent={onSent} />
+      )}
     </View>
   );
-  const more = (
+  const space = rail === "middle" ? (list ? 12 : 16) : 0;
+  const line = rail ? (
+    <View style={{ width: 12, alignItems: "center", ...(columns ? { flex: 1 } : null) }}>
+      <View style={{ marginTop: 6, width: 9, height: 9, borderRadius: 5, borderWidth: 2, borderColor: tone, backgroundColor: member.role === "own" ? tone : "transparent" }} />
+      {rail === "middle" ? <View style={{ flex: 1, width: 1, marginTop: 4, marginBottom: -2, backgroundColor: colors.border }} /> : null}
+    </View>
+  ) : null;
+  if (columns) {
+    return (
+      <View style={{ flexDirection: "row", gap: 14 }}>
+        <View style={{ width: CHECK_WIDTH, alignItems: "center" }}>{line ?? check}</View>
+        <View style={{ flex: COLUMNS.session, minWidth: 0, paddingBottom: space, flexDirection: "row", gap: 8 }}>
+          {line ? check : null}
+          <View style={{ flex: 1, minWidth: 0 }}><SessionLine {...props} /></View>
+        </View>
+        <View style={{ flex: COLUMNS.todo, minWidth: 0, paddingBottom: space }}>{work}</View>
+        <View style={{ width: COLUMNS.commit }}><GitCell theme={theme} badge={badges.commit} /></View>
+        <View style={{ width: COLUMNS.push }}><GitCell theme={theme} badge={push} /></View>
+        <View style={{ width: COLUMNS.folder }}><GitCell theme={theme} badge={badges.folder} /></View>
+      </View>
+    );
+  }
+  return (
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      {line}
+      <View style={{ flex: 1, minWidth: 0, paddingBottom: space }}>{work}</View>
+      {check}
+    </View>
+  );
+}
+
+/** The suggested answer, whole, as either button uses it as it stands. */
+function Answer({ theme, item, text, onOpen, onSent }: { theme: PluginTheme; item: TodoItem; text: string; onOpen?: () => void; onSent: () => void }) {
+  const { colors } = theme;
+  const { hostId, agentId } = item.row;
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await work();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = () => run(async () => {
+    await sendTo(hostId, agentId, text);
+    onSent();
+    toast.show(`답을 보냈습니다: ${nameOf(item)}`);
+  });
+  const fill = () => run(async () => {
+    if (await fillComposer(hostId, agentId, text)) return;
+    await copyText(text);
+    onOpen?.();
+    toast.show("입력창에 바로 넣을 수 없어 답을 복사했습니다. 붙여 넣어 주십시오.");
+  });
+  return (
+    <View style={{ gap: 8, marginTop: 3, padding: 10, borderRadius: 8, backgroundColor: withAlpha(colors.accent, 0.08) }}>
+      <Text selectable style={{ color: colors.foreground, fontSize: 13, lineHeight: 19 }}>{text}</Text>
+      <View style={row}>
+        <SmallButton theme={theme} icon="Send" label="바로 보내기" primary disabled={busy} onPress={() => void send()} />
+        <SmallButton theme={theme} icon="PenLine" label="입력창에 넣고 열기" disabled={busy} onPress={() => void fill()} />
+      </View>
+    </View>
+  );
+}
+
+function SmallButton(props: { theme: PluginTheme; icon: string; label: string; primary?: boolean; disabled: boolean; onPress: () => void }) {
+  const { theme, icon, label, primary, disabled, onPress } = props;
+  const { colors } = theme;
+  const color = primary ? colors.accentForeground : colors.foreground;
+  return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={full ? "줄이기" : "전체 보기"}
-      accessibilityState={{ expanded: full }}
-      hitSlop={8}
-      onPress={() => setFull(!full)}
-      style={{ width: MORE_WIDTH, height: 20, alignItems: "center", justifyContent: "center" }}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7, borderWidth: 1, borderColor: primary ? colors.accent : colors.border, backgroundColor: primary ? colors.accent : colors.surface0, opacity: disabled ? 0.5 : 1 }}
     >
-      <Icon name={full ? "ChevronUp" : "ChevronDown"} size={15} color={colors.foregroundMuted} />
+      <Icon name={icon} size={12} color={color} />
+      <Text style={{ color, fontSize: 12, fontWeight: primary ? "600" : "400" }}>{label}</Text>
     </Pressable>
   );
-  const work = (
-    <View style={{ gap: 3, ...(wide ? { flex: COLUMNS.todo, minWidth: 0 } : null) }}>
-      {action ? <Text selectable style={{ color: colors.foreground, fontSize: 14, lineHeight: 20, fontWeight: "600" }}>{action}</Text> : null}
-      {detail ? <NoteText theme={theme} text={detail} muted lines={lines} /> : null}
-      {full && fresh?.todo && fresh.state ? <NoteText theme={theme} text={`지금 상태: ${fresh.state}`} muted /> : null}
-      {reply ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={`답 보내기: ${reply}`} accessibilityHint="보내기 전에 고칠 수 있습니다" onPress={onReply} style={{ flexDirection: "row", gap: 6, marginTop: 2 }}>
-          <View style={{ paddingTop: 3 }}><Icon name="MessageCircleReply" size={12} color={colors.accent} /></View>
-          <Text numberOfLines={full ? undefined : 1} style={{ flexShrink: 1, color: colors.accent, fontSize: 12, lineHeight: 18 }}>{reply}</Text>
-        </Pressable>
-      ) : null}
-    </View>
+}
+
+function CheckBox({ theme, label, on, onChange }: { theme: PluginTheme; label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <Pressable accessibilityRole="checkbox" aria-checked={on} accessibilityLabel={label} hitSlop={10} onPress={() => onChange(!on)} style={{ paddingTop: 2 }}>
+      <Icon name={on ? "SquareCheckBig" : "Square"} size={16} color={on ? theme.colors.accent : theme.colors.foregroundMuted} />
+    </Pressable>
   );
+}
+
+/** A finished session: what it did and whether its folder can go. */
+function CloseRow({ git, inUse, wide, chosen, choose, ...props }: ItemProps & {
+  git: GitState | undefined;
+  /** Another unfinished session works in the same folder. */
+  inUse: boolean;
+  wide: boolean;
+  chosen: boolean;
+  /** Missing without a session that tidies up. */
+  choose?: (on: boolean) => void;
+}) {
+  const { theme, item } = props;
+  const { colors } = theme;
+  const badges = gitBadges(git, true, inUse);
+  const cells = [[COLUMNS.commit, badges.commit], [COLUMNS.push, badges.push], [COLUMNS.folder, badges.folder]] as const;
+  const check = <View style={{ width: CHECK_WIDTH }}>{choose ? <CheckBox theme={theme} label={`${nameOf(item)} 선택`} on={chosen} onChange={choose} /> : null}</View>;
+  const text = <NoteText theme={theme} text={item.note?.state ?? ""} muted />;
   const frame = { flexDirection: "row", gap: wide ? 14 : 10, paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: 1, borderColor: colors.border, backgroundColor: chosen ? withAlpha(colors.accent, 0.07) : undefined } as const;
   if (!wide) {
     return (
       <View style={frame}>
         {check}
         <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
-          <SessionLine {...props} />
-          {work}
+          <SessionLine {...props} showProject />
+          {text}
           <View style={[row, { gap: 12 }]}>{cells.map(([size, badge]) => (badge ? <GitCell key={size} theme={theme} badge={badge} /> : null))}</View>
         </View>
-        {more}
       </View>
     );
   }
   return (
     <View style={frame}>
       {check}
-      <View style={{ flex: COLUMNS.session, minWidth: 0 }}><SessionLine {...props} /></View>
-      {work}
+      <View style={{ flex: COLUMNS.session, minWidth: 0 }}><SessionLine {...props} showProject /></View>
+      <View style={{ flex: COLUMNS.todo, minWidth: 0 }}>{text}</View>
       {cells.map(([size, badge]) => <View key={size} style={{ width: size }}><GitCell theme={theme} badge={badge} /></View>)}
-      {more}
     </View>
   );
 }

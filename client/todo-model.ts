@@ -94,18 +94,6 @@ export function foldersInUse(
   };
 }
 
-export interface TodoGroup {
-  project: string;
-  items: TodoItem[];
-}
-
-/** Items by project. The project of the first item comes first, so what is most pressing stays on top. */
-export function byProject(items: readonly TodoItem[]): TodoGroup[] {
-  const groups = new Map<string, TodoItem[]>();
-  for (const item of items) groups.set(item.row.project, [...(groups.get(item.row.project) ?? []), item]);
-  return [...groups].map(([project, own]) => ({ project, items: own }));
-}
-
 export type TextPart = { text: string; url: string | null };
 
 /** Splits a note into plain text and its Markdown links. */

@@ -59,12 +59,14 @@ Each host keeps the pins of its own sessions, so every device connected to it sh
 The dashboard puts the open sessions of every connected host in the order to deal with them. It is in Korean, and its **Dashboard** chip appears once a connected host has a notes file. **Open session dashboard** in the Command Center opens it too.
 
 1. Before the cache is lost: sessions that wait for an approval or failed, then to-dos with a live prompt cache in the **most to lose** order.
-2. Not finished yet: to-dos that only need an answer, those where you have something to do first, sessions that wait for someone else, and to-dos left alone for two days. Important ones, pinned sessions and the latest come first. **프로젝트별** groups them by project instead.
+2. Not finished yet: to-dos that only need an answer, those where you have something to do first, sessions that wait for someone else, and to-dos left alone for two days. Important ones, pinned sessions and the latest come first. **By project** groups them by project instead.
 3. Ready to close.
 
-Each row has what is left to do and whether the session's folder is committed, pushed, merged and still needed as a worktree. A change request opens in the browser. Sections and groups collapse from their title, and each device remembers which. The arrow at the end of a row shows a long note whole.
+The first two show one card for each piece of work, or with **List** the same threads as rows. Sessions on the same open change request share a card in the order they can go on: the ones with something left to do, those that wait for them, and those whose work another session took over or that are finished. A card also names the work elsewhere that can start once it is done, and the work that holds up most sessions comes first. Each session has what is left to do and whether its folder is committed, pushed, merged and still needed as a worktree. A change request opens in the browser. Sections and groups collapse from their title, and each device remembers which. Pressing a long note shows it whole.
 
-Pressing a suggested answer opens it for editing. Choose several rows to edit and send their answers together, or to ask one session of yours to tidy up and archive the finished ones. Nothing is sent or closed before the button in the dialog, and the plugin itself deletes nothing.
+A suggested answer has two buttons: **바로 보내기** sends it as it stands, and **입력창에 넣고 열기** puts it in the session's composer, after anything already typed there, and opens the session. The second needs this version of the plugin on the session's host; otherwise the answer is copied. Choose several cards to edit and send their answers together, or several finished sessions to ask one session of yours to tidy up and archive them. The plugin itself deletes nothing.
+
+Search covers names, notes, projects, branches and change requests, and every word has to match. Filter by host, project, unread, important, pinned, uncommitted, and not pushed or merged. A card stays whole when one of its sessions matches.
 
 The plugin does not write the notes. It reads `plugin-data/grid-view/notes.json` in the Paseo home of each host, which a script or an agent of yours keeps, and shows a change within a few seconds. Statuses, unread marks and prompt cache times are live, as in the grid. When a session went on after its note was written, the note is marked as old and its answer is taken away.
 

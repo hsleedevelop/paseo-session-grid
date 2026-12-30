@@ -13,6 +13,12 @@ export const noteSchema = z.object({
   important: z.boolean().catch(false),
   /** An answer to suggest, or empty. */
   reply: z.string().catch(""),
+  /** The change request the session works on, a key of `mrs`. */
+  target: z.string().catch(""),
+  /** The session that took over the same work, by agent id. */
+  same: z.string().catch(""),
+  /** What has to end first: a key of `mrs` or an agent id. Until then `blocks` leaves nothing to do here. */
+  after: z.array(z.object({ ref: z.string(), label: z.string(), blocks: z.boolean() })).catch([]),
   /** The session's last prompt when it was read: a later one makes the note old. */
   at: z.string(),
   readAt: z.string(),
@@ -41,6 +47,7 @@ export const gitSchema = z.union([
         forge: z.string(),
         number: z.number(),
         url: z.string(),
+        title: z.string().catch(""),
         state: z.string(),
         draft: z.boolean(),
         conflict: z.boolean(),
@@ -50,6 +57,9 @@ export const gitSchema = z.union([
   }),
 ]);
 
+/** Where a change request is, and whether it is still open. */
+export const mrSchema = z.object({ open: z.boolean(), url: z.string() });
+
 /** `notes.json` in the plugin's data folder. Sessions of any host, by agent id. */
 export const notesFile = z.object({
   updatedAt: z.string(),
@@ -57,6 +67,8 @@ export const notesFile = z.object({
   hidden: z.array(z.string()).catch([]),
   notes: z.record(z.string(), noteSchema),
   git: z.record(z.string(), gitSchema),
+  /** The change requests the notes name, such as `app 12`. */
+  mrs: z.record(z.string(), mrSchema).default({}),
   /** The session that tidies up and archives others when asked. */
   closer: z.object({ hostId: z.string(), agentId: z.string() }).nullable().catch(null),
 });

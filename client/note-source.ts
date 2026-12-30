@@ -59,19 +59,21 @@ export interface AllNotes extends Notes {
   error: string | null;
 }
 
-/** Each session's latest note, and its Git state from the file written last. */
-function newestEntries(files: readonly Notes[]): Pick<Notes, "notes" | "git"> {
+/** Each session's latest note, and the Git and change request states from the file written last. */
+function newestEntries(files: readonly Notes[]): Pick<Notes, "notes" | "git" | "mrs"> {
   const notes: Notes["notes"] = {};
   const git: Notes["git"] = {};
+  const mrs: Notes["mrs"] = {};
   // Oldest file first, so what only it knows stays and the rest is replaced.
   for (const file of [...files].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))) {
     Object.assign(git, file.git);
+    Object.assign(mrs, file.mrs);
     for (const [id, note] of Object.entries(file.notes)) {
       if (notes[id] && notes[id].readAt > note.readAt) continue;
       notes[id] = note;
     }
   }
-  return { notes, git };
+  return { notes, git, mrs };
 }
 
 let read: { version: number; all: AllNotes } | null = null;

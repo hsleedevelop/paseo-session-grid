@@ -2,7 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { gitSchema, notesFile, noteSchema, notesSubscription, type Notes } from "../shared/notes.ts";
+import { gitSchema, mrSchema, notesFile, noteSchema, notesSubscription, type Notes } from "../shared/notes.ts";
 
 const POLL_MS = 3_000;
 
@@ -19,7 +19,7 @@ function validEntries(entries: unknown, schema: { safeParse(value: unknown): { s
 async function readNotes(path: string): Promise<NotesEvent> {
   try {
     const file = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    return { file: notesFile.parse({ ...file, notes: validEntries(file.notes, noteSchema), git: validEntries(file.git, gitSchema) }), error: null };
+    return { file: notesFile.parse({ ...file, notes: validEntries(file.notes, noteSchema), git: validEntries(file.git, gitSchema), mrs: validEntries(file.mrs, mrSchema) }), error: null };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { file: null, error: null };
     return { file: null, error: "The notes file could not be read." };

@@ -7,7 +7,7 @@ type Repo = Extract<GitState, { isGit: true }>;
 const repo = (extra: Partial<Repo> = {}): Repo => ({
   isGit: true, cwd: "/w", worktree: true, behind: 0, branch: "b", dirty: false, remote: "r", ahead: 0, unpushed: 0, prKnown: true, pr: null, ...extra,
 });
-const pr = (extra: Partial<NonNullable<Repo["pr"]>> = {}) => ({ forge: "gitlab", number: 7, url: "u", state: "open", draft: false, conflict: false, threads: false, ...extra });
+const pr = (extra: Partial<NonNullable<Repo["pr"]>> = {}) => ({ forge: "gitlab", number: 7, url: "u", title: "", state: "open", draft: false, conflict: false, threads: false, ...extra });
 const texts = (git: GitState | undefined) => {
   const { commit, push, folder } = gitBadges(git);
   return [commit, push, folder].map((badge) => badge?.text ?? null);

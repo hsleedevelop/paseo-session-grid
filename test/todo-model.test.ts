@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CacheLeft } from "../client/cache-model.ts";
 import type { Note } from "../shared/notes.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
-import { byProject, foldersInUse, textParts, todoBoard } from "../client/todo-model.ts";
+import { foldersInUse, textParts, todoBoard } from "../client/todo-model.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const AT = "2026-12-24T03:00:00.000Z";
@@ -16,7 +16,7 @@ function row(id: string, extra: Partial<ListedSession> = {}) {
   return toSessionRow("h", agent, { projectName: "app" });
 }
 const note = (section: Note["section"], extra: Partial<Note> = {}): Note => ({
-  name: "n", section, state: "s", action: "a", todo: "t", important: false, reply: "r", at: AT, readAt: "2026-12-24T04:00:00.000Z", ...extra,
+  name: "n", section, state: "s", action: "a", todo: "t", important: false, reply: "r", target: "", same: "", after: [], at: AT, readAt: "2026-12-24T04:00:00.000Z", ...extra,
 });
 const unread = (since: string) => ({ requiresAttention: true, attentionReason: "finished", attentionTimestamp: since });
 
@@ -97,12 +97,6 @@ test("a folder stays in use while a session that is not finished works in it", (
   const finished = [rows[0]!, rows[2]!].map((r) => ({ row: r, note: null, outdated: false }));
   const inUse = foldersInUse(rows, finished, git);
   assert.deepEqual(rows.map(inUse), [true, true, false, false]);
-});
-
-test("projects keep the order of their first to-do", () => {
-  const item = (id: string, project: string) => ({ row: { ...row(id), project }, note: null, outdated: false });
-  const groups = byProject([item("a", "x"), item("b", "y"), item("c", "x")]);
-  assert.deepEqual(groups.map(({ project, items }) => [project, ...items.map((i) => i.row.agentId)]), [["x", "a", "c"], ["y", "b"]]);
 });
 
 test("only web links in a note become links", () => {

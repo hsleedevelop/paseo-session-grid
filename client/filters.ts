@@ -1,6 +1,8 @@
 import type { PluginAgentSnapshot } from "@getpaseo/plugin";
 import { liveKey, type AgentLiveMap } from "./use-host-agents";
 
+export { matchesQuery } from "./search";
+
 export type StatusFilter = "waiting" | "running" | "finished" | "error" | "idle" | "closed" | "terminal";
 export type AgentStatusFilter = Exclude<StatusFilter, "terminal">;
 export type RadioStatus = Exclude<AgentStatusFilter, "idle" | "closed">;
@@ -110,14 +112,6 @@ export function compareAgents(sort: SortKey, live: AgentLiveMap) {
 /** A subagent or side question opened from another agent. */
 export function isSubSession(agent: PluginAgentSnapshot): boolean {
   return agent.parentAgentId !== null;
-}
-
-/** Case-insensitive match of every whitespace-separated word against any of the fields. */
-export function matchesQuery(query: string, fields: readonly (string | null | undefined)[]): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const haystack = fields.filter(Boolean).join("\n").toLowerCase();
-  return words.every((word) => haystack.includes(word));
 }
 
 export function elapsed(iso: string | null, now: number): string {

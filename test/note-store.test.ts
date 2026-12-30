@@ -34,9 +34,10 @@ test("every replaced file reaches the watcher, and an unreadable one is reported
   const mixed = JSON.parse(file("three"));
   mixed.notes.b = { name: "no section" };
   mixed.git = { a: { isGit: false, missing: false }, b: { isGit: true, ahead: null } };
+  mixed.mrs = { "app 1": { open: true, url: "u" }, "app 2": { open: false, url: null } };
   await replace(JSON.stringify(mixed));
   const { file: kept } = await next(4);
-  assert.deepEqual([Object.keys(kept!.notes), Object.keys(kept!.git)], [["a"], ["a"]]);
+  assert.deepEqual([Object.keys(kept!.notes), Object.keys(kept!.git), Object.keys(kept!.mrs)], [["a"], ["a"], ["app 1"]]);
   await replace("{");
   const broken = await next(5);
   assert.equal(broken.file, null);
