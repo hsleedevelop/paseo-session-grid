@@ -3,6 +3,7 @@ import { deleteIdleAgent } from "./server/delete-agent";
 import { registerCacheTimes } from "./server/cache-times";
 import { registerNotes } from "./server/note-store";
 import { registerPins } from "./server/pin-store";
+import { registerReplyWaits } from "./server/reply-waits";
 import { registerStats } from "./server/stats-store";
 import { deleteAgentRpc } from "./shared/agent-actions";
 
@@ -11,5 +12,6 @@ export default function contribute(server: PluginServerContext) {
   registerCacheTimes(server);
   registerNotes(server);
   registerPins(server);
+  registerReplyWaits(server);
   return registerStats(server);
 }

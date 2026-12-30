@@ -99,7 +99,7 @@ Paseo에 연결된 모든 호스트의 **실행 중 세션(agent + terminal)** �
 
 | 칩 | 조건 |
 | --- | --- |
-| Waiting | 승인 대기(`pendingPermissions`가 1개 이상 또는 `attentionReason === "permission"`) 또는 Generative UI 답변 대기(종료한 최신 턴의 답변 버튼이나 제출 폼). |
+| Waiting | 승인 대기(`pendingPermissions`가 1개 이상 또는 `attentionReason === "permission"`) 또는 Generative UI 답변 대기(종료한 최신 턴의 답변 버튼이나 제출 폼), 또는 Jev가 답이 필요하다고 판정한 마지막 답변(19장). |
 | Error | `status === "error"` 또는 `attentionReason === "error"` |
 | Running | `status === "running"` 또는 `"initializing"` |
 | Finished | `requiresAttention` (턴이 끝났고 아직 안 열어 본 세션) |
@@ -483,3 +483,17 @@ Paseo에서 프로젝트를 제거하면 그 프로젝트의 세션이 `agents.l
 - 이 세션을 누르면 Paseo가 "The project for this archived workspace no longer exists"를 보여주고 대화는 열리지 않는다. 앱의 제한이라 플러그인에서 바꿀 수 없다.
 - 프로젝트 없이 만든 워크스페이스의 세션은 타임라인에는 나오지만 Stats의 프로젝트와 놓친 캐시에서는 빠진다. 플러그인 서버의 접속이 `projectless_workspaces`를 알리지 않아 목록과 ID 조회 모두 막힌다.
 - Paseo가 목록을 고치면 목록에 있는 세션이 우선하므로 그대로 두어도 겹치지 않는다. 그때 이 장의 코드를 지운다.
+
+## 19. 일반 문장으로 물은 질문 (2026-12-30)
+
+승인 대기와 GenUI 답변 양식만 Waiting이던 때에는 문장으로 물은 질문이 끝난 세션처럼 보였다. 턴이 끝나면 마지막 답변의 끝을 TypeSafe의 분류 모델 Jev에 보내 답이 필요한지 묻고, 필요하면 Waiting으로 보인다. 기존 규칙은 그대로이고 여기에 더한다.
+
+- **기준 0.88은 모델 `jev-1.14.0`, 질문 문구, 답변 끝 1,500자를 함께 시험해 정했다.** 지난 답변 100개로 기준을 고르고 새 답변 50개로 확인했다. 정확도는 기존 규칙만 60%, 넓은 regex 84%, 기존 규칙과 Jev 98%(대기 22개를 모두 찾음, 오탐 1개)였다. 정답은 사용자가 아니라 Claude가 달았다. 모델, 문구, 길이 중 하나라도 바꾸면 다시 시험한다.
+- 판정은 서버의 `agent.turn.after`에서 한다. 기기 수와 관계없이 턴마다 한 번만 보내고, 키가 데몬 밖으로 나가지 않는다. 완료된 턴만 묻고 background 세션은 묻지 않는다.
+- 보내는 것은 그 턴의 마지막 메시지 끝 1,500자(코드 포인트)뿐이다. 로그에는 HTTP 상태나 오류 이름만 남긴다. 잘못된 헤더 오류의 메시지에는 키가 들어 있기 때문이다.
+- 키가 없거나, 실패하거나, 3초를 넘기면 표시하지 않는다. 다시 묻지 않으므로 그 턴은 기존 규칙만 따른다.
+- 대기로 판정된 세션 ID와 답변 시각만 `plugin-data/grid-view/reply-waits.json`에 둔다. 플러그인을 다시 불러와도 남는다. 세션의 `metadata`에 쓰지 않는 이유는 핀과 같다(15장).
+- 다음 턴이 시작되면 지운다. 판정이 늦게 와서 이미 새 턴이 시작됐으면 버린다. 플러그인이 꺼져 있어 턴 시작을 놓친 경우를 위해 화면에서도 마지막 사용자 메시지보다 오래된 표시는 무시한다.
+- 화면에는 핀처럼 구독(`reply-waits.watch`)으로 보내고, GenUI 대기와 같은 `awaitingReplySince`에 합친다. 상태 필터, 개수, 다음 대기 세션, 카드 문구가 함께 따른다. 타임라인·프로젝트·대시보드는 GenUI 대기와 마찬가지로 승인 대기만 Waiting으로 본다.
+- 데몬이 다시 시작돼 닫힌 세션은 열 때까지 Waiting이 아니다. GenUI 대기도 같다.
+- 확인(2026-12-30, 0.22.4 임시 데몬의 웹 화면): Claude와 Codex가 문장으로 물은 세션은 Waiting, 작업을 끝낸 세션은 Finished, 답을 보내면 Waiting이 풀림, 키가 없으면 GenUI 양식만 Waiting.

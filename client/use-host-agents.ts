@@ -1,6 +1,7 @@
 import { getPaseoClient } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useState } from "react";
 import { latestGenUiReply } from "./genui-reply";
+import { replyWaitSince } from "./reply-wait-source";
 import { toolTarget } from "./tool-detail";
 import { shared } from "./shared-state";
 import { runningSubagents, useProviderSubagents, type ProviderSubagent } from "./use-provider-subagents";
@@ -155,7 +156,7 @@ async function updateHostAgents(hostId: string, entries: Awaited<ReturnType<type
       };
       checks.set(agent.id, check);
       if (check.retryAt <= now) candidates.push({ agent, check });
-      awaitingReplySince = check.since;
+      awaitingReplySince = check.since ?? replyWaitSince(hostId, agent);
     }
     live.set(liveKey(hostId, agent.id), toLive(hostId, agent, awaitingReplySince));
   }

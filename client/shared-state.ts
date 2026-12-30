@@ -2,6 +2,7 @@ import type { Expiring } from "./cache-model";
 import type { ComposerSource } from "./composer-source";
 import type { NoteSource } from "./note-source";
 import type { PinSource } from "./pin-source";
+import type { ReplyWaitSource } from "./reply-wait-source";
 import type { UnlistedSource } from "./unlisted-source";
 import type { CacheSource } from "./use-cache-times";
 
@@ -33,6 +34,8 @@ interface SharedState {
   cache: { sources: Set<CacheSource>; listeners: Set<() => void> };
   /** Each host's sessions missing from Paseo's list. Owned by unlisted-source.ts. */
   unlisted: Set<UnlistedSource>;
+  /** Each host's sessions whose last reply needs an answer. Owned by reply-wait-source.ts. */
+  replyWaits: Set<ReplyWaitSource>;
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
@@ -52,6 +55,7 @@ function share(): SharedState {
   state.composers ??= new Set();
   state.cache ??= { sources: new Set(), listeners: new Set() };
   state.unlisted ??= new Set();
+  state.replyWaits ??= new Set();
   return state as SharedState;
 }
 

@@ -7,6 +7,7 @@ import { PinBadge, PinPill } from "./client/pin-surfaces";
 import { addComposerSource } from "./client/composer-source";
 import { addNoteSource } from "./client/note-source";
 import { addPinSource } from "./client/pin-source";
+import { addReplyWaitSource } from "./client/reply-wait-source";
 import { GridSettingsScreen } from "./client/settings-screen";
 import { GridSidebarItem } from "./client/sidebar-item";
 import { StatsScreen } from "./client/stats-screen";
@@ -21,6 +22,7 @@ export default function contribute(client: PluginClientContext) {
     addCacheSource(client),
     addUnlistedSource(client),
     addPinSource(client),
+    addReplyWaitSource(client),
     addNoteSource(client),
     addComposerSource(client),
     client.addScreen({ id: "grid", title: "Session grid", Component: GridScreen }),
