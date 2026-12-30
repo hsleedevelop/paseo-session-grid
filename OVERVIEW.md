@@ -28,7 +28,7 @@ A card that waits for a tool approval has **Deny** and **Allow** when it is a sh
 
 A session also waits when its last reply asks you something in plain sentences, not only when it shows an approval or answer buttons. Its card says **Awaiting reply** until you send a message. Paseo's own lists do not change.
 
-This needs a TypeSafe API key in the environment of the Paseo daemon, as `TYPESAFE_API_KEY`. With the key, the end of each finished turn's last message, at most 1,500 characters, is sent to TypeSafe (`api.typesafe.ai`), whose Jev model says whether it needs an answer. Turns of background sessions are not sent. The host keeps which sessions wait and since when, not the text. Without the key nothing is sent, and when TypeSafe does not answer within 3 seconds, only approvals and answer buttons count as waiting. Each host judges its own sessions, so each needs the key and this version of the plugin. The model can be wrong: a session marked by mistake stays marked until its next turn.
+This needs a TypeSafe API key in the environment of the Paseo daemon, as `TYPESAFE_API_KEY`. With the key, the end of each finished turn's last message, at most 1,500 characters, is sent to TypeSafe (`api.typesafe.ai`), whose Jev model says whether it needs an answer. Turns of background sessions are not sent. The host keeps which sessions wait and since when, not the text. Without the key nothing is sent, and when TypeSafe does not answer within 3 seconds, only approvals and answer buttons count as waiting. Each host judges its own sessions, so each needs the key and version 1.18 or later of the plugin. The model can be wrong: a session marked by mistake stays marked until its next turn.
 
 ## Filters
 
