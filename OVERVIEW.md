@@ -68,6 +68,8 @@ The dashboard puts the open sessions of every connected host in the order to dea
 2. Not finished yet: to-dos that only need an answer, those where you have something to do first, sessions that wait for someone else, and to-dos left alone for two days. Important ones, pinned sessions and the latest come first. **By project** groups them by project instead.
 3. Ready to close.
 
+The sessions that are running are above these, and those without a note yet are below. Both open from their title.
+
 The first two show one card for each piece of work, or with **List** the same threads as rows. Sessions on the same open change request share a card in the order they can go on: the ones with something left to do, those that wait for them, and those whose work another session took over or that are finished. A card also names the work elsewhere that can start once it is done, and the work that holds up most sessions comes first. Each session has what is left to do and whether its folder is committed, pushed, merged and still needed as a worktree. A change request opens in the browser. Sections and groups collapse from their title, and each device remembers which. Pressing a long note shows it whole.
 
 A suggested answer has two buttons: **바로 보내기** sends it as it stands, and **입력창에 넣고 열기** puts it in the session's composer, after anything already typed there, and opens the session. The second needs this version of the plugin on the session's host; otherwise the answer is copied. Choose several cards to edit and send their answers together, or several finished sessions to ask one session of yours to tidy up and archive them. The plugin itself deletes nothing.

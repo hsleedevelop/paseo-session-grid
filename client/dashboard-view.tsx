@@ -200,6 +200,21 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
       ? [...new Set(unfinished.map(projectOf))].map((name) => ({ key: `project:${name}`, title: name, dot: projectColor(name), list: unfinished.filter((thread) => projectOf(thread) === name) }))
       : OPEN_GROUPS.map(({ section, title }) => ({ key: section, title, list: unfinished.filter((thread) => thread.section === section) })).filter(({ list }) => list.length > 0);
 
+  /** One line that opens into its sessions, for the two groups that need nothing from the person. */
+  const quietGroup = (section: "running" | "unwritten") => {
+    const items = of(section);
+    if (items.length === 0) return null;
+    return (
+      <View key={section} style={{ gap: 8 }}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold(section).expanded }} onPress={fold(section).onToggle} style={row}>
+          <Icon name={fold(section).expanded ? "ChevronDown" : "ChevronRight"} size={14} color={colors.foregroundMuted} />
+          <Text style={muted}>{`${section === "running" ? "실행 중" : "요약 전"}  ${items.length}`}</Text>
+        </Pressable>
+        {fold(section).expanded ? items.map((item) => <SessionLine key={item.row.key} {...common(item)} showProject />) : null}
+      </View>
+    );
+  };
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       <View style={[row, { paddingHorizontal: layout.compact ? 12 : 20, paddingTop: 12, paddingBottom: 8 }]}>
@@ -251,6 +266,8 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
             {shownProjects.length > PROJECT_CHIPS ? <Chip theme={theme} label={allProjects ? "Show less" : `+${shownProjects.length - PROJECT_CHIPS} more`} selected={false} onPress={() => setAllProjects(!allProjects)} /> : null}
           </View>
         </View>
+
+        {quietGroup("running")}
 
         <Section theme={theme} step={1} title="캐시가 사라지기 전에" count={urgent.length} {...fold("step1")} color={colors.statusDanger}>
           {urgent.length === 0 ? (
@@ -317,19 +334,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           )}
         </Section>
 
-        {(["running", "unwritten"] as const).map((section) => {
-          const items = of(section);
-          if (items.length === 0) return null;
-          return (
-            <View key={section} style={{ gap: 8 }}>
-              <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold(section).expanded }} onPress={fold(section).onToggle} style={row}>
-                <Icon name={fold(section).expanded ? "ChevronDown" : "ChevronRight"} size={14} color={colors.foregroundMuted} />
-                <Text style={muted}>{`${section === "running" ? "실행 중" : "요약 전"}  ${items.length}`}</Text>
-              </Pressable>
-              {fold(section).expanded ? items.map((item) => <SessionLine key={item.row.key} {...common(item)} showProject />) : null}
-            </View>
-          );
-        })}
+        {quietGroup("unwritten")}
       </ScrollView>
       {answers.length + closes.length > 0 ? (
         <View style={[row, { gap: 10, paddingHorizontal: 20, paddingVertical: 10, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1 }]}>
