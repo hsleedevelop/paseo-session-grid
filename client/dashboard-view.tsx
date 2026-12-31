@@ -12,7 +12,9 @@ import { gitBadges, removal, type GitBadge, type Tone } from "./git-state";
 import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
 import { useHostPins } from "./pin-source";
+import { RunningSessions } from "./running-sessions";
 import { CacheLabel, SessionNotices, stateColor } from "./session-parts";
+import { StatusRing } from "./tile";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
 import { buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
@@ -50,6 +52,8 @@ const FLAGS: readonly (readonly [Flag, string])[] = [
 const PROJECT_CHIPS = 8;
 /** Thread cards stand side by side from this width. */
 const TWO_COLUMNS = 1080;
+/** Running cards are shorter, so three fit. */
+const THREE_COLUMNS = 1280;
 const ORDERS = [["priority", "Priority"], ["project", "By project"]] as const;
 const LAYOUTS = [["cards", "Cards", "LayoutGrid"], ["list", "List", "Rows3"]] as const;
 const COLUMNS = { session: 3, todo: 5, commit: 92, push: 138, folder: 96 } as const;
@@ -200,20 +204,8 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
       ? [...new Set(unfinished.map(projectOf))].map((name) => ({ key: `project:${name}`, title: name, dot: projectColor(name), list: unfinished.filter((thread) => projectOf(thread) === name) }))
       : OPEN_GROUPS.map(({ section, title }) => ({ key: section, title, list: unfinished.filter((thread) => thread.section === section) })).filter(({ list }) => list.length > 0);
 
-  /** One line that opens into its sessions, for the two groups that need nothing from the person. */
-  const quietGroup = (section: "running" | "unwritten") => {
-    const items = of(section);
-    if (items.length === 0) return null;
-    return (
-      <View key={section} style={{ gap: 8 }}>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold(section).expanded }} onPress={fold(section).onToggle} style={row}>
-          <Icon name={fold(section).expanded ? "ChevronDown" : "ChevronRight"} size={14} color={colors.foregroundMuted} />
-          <Text style={muted}>{`${section === "running" ? "실행 중" : "요약 전"}  ${items.length}`}</Text>
-        </Pressable>
-        {fold(section).expanded ? items.map((item) => <SessionLine key={item.row.key} {...common(item)} showProject />) : null}
-      </View>
-    );
-  };
+  const running = of("running");
+  const unwritten = of("unwritten");
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
@@ -267,9 +259,20 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           </View>
         </View>
 
-        {quietGroup("running")}
+        {running.length > 0 ? (
+          <Section theme={theme} mark={<StatusRing color={stateColor(theme, "running")} filled motion="spin" />} title="실행 중" count={running.length} {...fold("running")} color={stateColor(theme, "running")}>
+            <RunningSessions
+              theme={theme}
+              sessions={running.map((item) => ({ ...common(item), session: item.row, name: nameOf(item) }))}
+              columns={layout.compact || width < WIDE ? 1 : width >= THREE_COLUMNS ? 3 : 2}
+              list={shape === "list"}
+              active={appActive}
+              now={now}
+            />
+          </Section>
+        ) : null}
 
-        <Section theme={theme} step={1} title="캐시가 사라지기 전에" count={urgent.length} {...fold("step1")} color={colors.statusDanger}>
+        <Section theme={theme} mark={1} title="캐시가 사라지기 전에" count={urgent.length} {...fold("step1")} color={colors.statusDanger}>
           {urgent.length === 0 ? (
             <Text style={muted}>{loading && rows.length === 0 ? "세션을 읽는 중입니다." : filtered ? "찾는 것이 없습니다." : "급한 것이 없습니다."}</Text>
           ) : (
@@ -279,7 +282,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
 
         <Section
           theme={theme}
-          step={2}
+          mark={2}
           title="아직 마무리되지 않은 것"
           count={unfinished.length}
           {...fold("step2")}
@@ -299,7 +302,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
 
         <Section
           theme={theme}
-          step={3}
+          mark={3}
           title="닫을 것"
           count={toClose.length}
           {...fold("step3")}
@@ -334,7 +337,15 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           )}
         </Section>
 
-        {quietGroup("unwritten")}
+        {unwritten.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold("unwritten").expanded }} onPress={fold("unwritten").onToggle} style={row}>
+              <Icon name={fold("unwritten").expanded ? "ChevronDown" : "ChevronRight"} size={14} color={colors.foregroundMuted} />
+              <Text style={muted}>{`요약 전  ${unwritten.length}`}</Text>
+            </Pressable>
+            {fold("unwritten").expanded ? unwritten.map((item) => <SessionLine key={item.row.key} {...common(item)} showProject />) : null}
+          </View>
+        ) : null}
       </ScrollView>
       {answers.length + closes.length > 0 ? (
         <View style={[row, { gap: 10, paddingHorizontal: 20, paddingVertical: 10, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1 }]}>
@@ -354,14 +365,17 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   );
 }
 
-function Section(props: { theme: PluginTheme; step: number; title: string; count: number; color: string; expanded: boolean; onToggle: () => void; trailing?: ReactNode; children: ReactNode }) {
-  const { theme, step, title, count, color, expanded, onToggle, trailing, children } = props;
+/** `mark` is the step's number, or an icon for a part that is not a step. */
+function Section(props: { theme: PluginTheme; mark: ReactNode; title: string; count: number; color: string; expanded: boolean; onToggle: () => void; trailing?: ReactNode; children: ReactNode }) {
+  const { theme, mark, title, count, color, expanded, onToggle, trailing, children } = props;
   return (
     <View style={{ gap: 10 }}>
       <View style={[row, { gap: 10 }]}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${count}`} accessibilityState={{ expanded }} hitSlop={6} onPress={onToggle} style={[row, { gap: 10 }]}>
           <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={16} color={theme.colors.foregroundMuted} />
-          <Text style={{ width: 22, height: 22, borderRadius: 11, overflow: "hidden", textAlign: "center", lineHeight: 22, fontSize: 12, fontWeight: "700", color, backgroundColor: withAlpha(color, 0.16) }}>{step}</Text>
+          <View style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: withAlpha(color, 0.16) }}>
+            {typeof mark === "number" ? <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "700", color }}>{mark}</Text> : mark}
+          </View>
           <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: 16, fontWeight: "600" }}>
             {title}
             <Text style={{ color: theme.colors.foregroundMuted, fontWeight: "400" }}>{`  ${count}`}</Text>

@@ -108,3 +108,11 @@ export function textParts(text: string): TextPart[] {
   if (end < text.length) parts.push({ text: text.slice(end), url: null });
   return parts;
 }
+
+/** How long ago a session was last prompted. */
+export function promptedText(at: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
+  if (minutes < 1) return "방금 지시";
+  const hours = Math.floor(minutes / 60);
+  return `${[hours > 0 && `${hours}시간`, minutes % 60 > 0 && `${minutes % 60}분`].filter(Boolean).join(" ")} 전 지시`;
+}

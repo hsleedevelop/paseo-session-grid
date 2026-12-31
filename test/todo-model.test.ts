@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CacheLeft } from "../client/cache-model.ts";
 import type { Note } from "../shared/notes.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
-import { foldersInUse, textParts, todoBoard } from "../client/todo-model.ts";
+import { foldersInUse, promptedText, textParts, todoBoard } from "../client/todo-model.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const AT = "2026-12-24T03:00:00.000Z";
@@ -104,4 +104,9 @@ test("only web links in a note become links", () => {
     { text: "!1", url: "https://x.y/1" },
     { text: " 병합, [z](javascript:1)", url: null },
   ]);
+});
+
+test("the time since a prompt is in minutes, then hours", () => {
+  const ago = (minutes: number) => promptedText(new Date(NOW - minutes * 60_000).toISOString(), NOW);
+  assert.deepEqual([0, 12, 60, 135].map(ago), ["방금 지시", "12분 전 지시", "1시간 전 지시", "2시간 15분 전 지시"]);
 });

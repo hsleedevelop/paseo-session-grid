@@ -67,7 +67,7 @@ function applyItems(items: readonly TimelineItem[]): TailLine[] {
 /**
  * The last timeline lines of one agent. Fetches while `active` and streams live sessions only.
  */
-export function useAgentTail(agent: AgentRef, active: boolean, stream: boolean): { lines: TailLine[]; error: string | null } {
+export function useAgentTail(agent: Pick<AgentRef, "hostId" | "id">, active: boolean, stream: boolean): { lines: TailLine[]; error: string | null } {
   const [state, setState] = useState<{ lines: TailLine[]; error: string | null }>({ lines: [], error: null });
 
   useEffect(() => {
