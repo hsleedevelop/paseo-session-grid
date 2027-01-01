@@ -1,7 +1,7 @@
 {
   "name": "grid-view",
   "private": true,
-  "version": "1.18.2",
+  "version": "1.18.3",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",

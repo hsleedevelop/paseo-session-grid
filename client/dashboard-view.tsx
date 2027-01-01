@@ -49,13 +49,14 @@ const FLAGS: readonly (readonly [Flag, string])[] = [
   ["uncommitted", "Uncommitted"],
   ["unpushed", "Unmerged"],
 ];
+/** The parts that collapse from their title; the groups inside step 2 keep their own state. */
+const SECTION_KEYS = ["running", "step1", "step2", "step3", "unwritten"];
 const PROJECT_CHIPS = 8;
 /** Thread cards stand side by side from this width. */
 const TWO_COLUMNS = 1080;
 /** Running cards are shorter, so three fit. */
 const THREE_COLUMNS = 1280;
 const ORDERS = [["priority", "Priority"], ["project", "By project"]] as const;
-const LAYOUTS = [["cards", "Cards", "LayoutGrid"], ["list", "List", "Rows3"]] as const;
 const COLUMNS = { session: 3, todo: 5, commit: 92, push: 138, folder: 96 } as const;
 const CHECK_WIDTH = 20;
 /** Below this the Git columns move under the text. */
@@ -206,6 +207,9 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
 
   const running = of("running");
   const unwritten = of("unwritten");
+  // A part that is not on screen must not keep the button on "Collapse all".
+  const hiddenParts = [running.length === 0 && "running", unwritten.length === 0 && "unwritten"];
+  const anyOpen = SECTION_KEYS.some((key) => !folded.includes(key) && !hiddenParts.includes(key));
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
@@ -244,11 +248,17 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
             {FLAGS.map(([flag, label]) => {
               const on = filter.flags.includes(flag);
               const others = filter.flags.filter((other) => other !== flag);
-              return <Chip key={flag} theme={theme} label={label} count={everyItem.filter((item) => found(item, { flags: [...others, flag] })).length} selected={on} onPress={() => setPreferences({ flags: on ? others : [...others, flag] })} />;
+              const count = everyItem.filter((item) => found(item, { flags: [...others, flag] })).length;
+              // One that finds nothing only takes room, unless it is on and has to be turned off.
+              if (count === 0 && !on) return null;
+              return <Chip key={flag} theme={theme} label={label} count={count} selected={on} onPress={() => setPreferences({ flags: on ? others : [...others, flag] })} />;
             })}
-            {LAYOUTS.map(([value, label, icon]) => (
-              <Chip key={value} theme={theme} label={label} leading={<Icon name={icon} size={13} color={shape === value ? colors.accentForeground : colors.accent} />} selected={shape === value} onPress={() => setPreferences({ layout: value })} />
-            ))}
+            {shape === "cards"
+              ? action("Show list", "Rows3", () => setPreferences({ layout: "list" }))
+              : action("Show cards", "LayoutGrid", () => setPreferences({ layout: "cards" }))}
+            {anyOpen
+              ? action("Collapse all", "ChevronsDownUp", () => setPreferences({ folded: [...new Set([...folded, ...SECTION_KEYS])] }))
+              : action("Expand all", "ChevronsUpDown", () => setPreferences({ folded: [] }))}
             {filtered ? action("Clear filters", "X", () => { setQuery(""); setPreferences(NO_FILTERS); }) : null}
           </View>
           <View style={row}>
