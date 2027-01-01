@@ -38,6 +38,7 @@ const DEFAULTS: z.infer<typeof DASHBOARD_PREFERENCES.schema> = {
   order: "priority",
   layout: "cards",
   folded: ["stuck", "running", "unwritten"],
+  closedFolded: [],
   host: null,
   project: null,
   flags: [],
@@ -96,12 +97,11 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const appActive = useAppActive();
   const caches = useCacheTimes(appActive);
   const now = useNow(appActive);
-  const [{ order, layout: shape, folded: savedFolds, ...filters }, setPreferences] = useDevicePreferences(DASHBOARD_PREFERENCES, DEFAULTS);
+  const [{ order, layout: shape, folded: usualFolds, closedFolded, ...filters }, setPreferences] = useDevicePreferences(DASHBOARD_PREFERENCES, DEFAULTS);
   const closedOnly = filters.flags.includes("closed");
-  /** Closed sessions are mostly in the parts that start collapsed, so their filter opens every part and keeps the saved ones. */
-  const [closedFolds, setClosedFolds] = useState<readonly string[]>([]);
-  const folded: readonly string[] = closedOnly ? closedFolds : savedFolds;
-  const setFolded = (keys: string[]) => (closedOnly ? setClosedFolds(keys) : setPreferences({ folded: keys }));
+  // Closed sessions are mostly in the parts that start collapsed, so their filter starts with every part open and has its own list.
+  const folded = closedOnly ? closedFolded : usualFolds;
+  const setFolded = (keys: string[]) => setPreferences(closedOnly ? { closedFolded: keys } : { folded: keys });
   const [query, setQuery] = useState("");
   const [allProjects, setAllProjects] = useState(false);
   /** Answers sent from here, until the session has a new note: a second press must not send them again. */
@@ -262,10 +262,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
               // One that finds nothing only takes room, unless it is on and has to be turned off.
               if (count === 0 && !on) return null;
               const look = flag === "closed" ? { leading: <Icon name="History" size={12} color={stateColor(theme, "archived")} />, tint: stateColor(theme, "archived") } : {};
-              const toggle = () => {
-                if (flag === "closed") setClosedFolds([]);
-                setPreferences({ flags: on ? others : [...others, flag] });
-              };
+              const toggle = () => setPreferences({ flags: on ? others : [...others, flag], ...(flag === "closed" ? { closedFolded: [] } : {}) });
               return <Chip key={flag} theme={theme} label={label} count={count} selected={on} {...look} onPress={toggle} />;
             })}
             {shape === "cards"

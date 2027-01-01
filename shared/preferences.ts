@@ -96,6 +96,8 @@ export const DASHBOARD_PREFERENCES = defineSettings({
     /** The same threads as cards or as a list. */
     layout: z.enum(["cards", "list"]).catch("cards"),
     folded: z.array(z.string()).catch(["stuck", "running", "unwritten"]),
+    /** What is collapsed while only closed sessions show. */
+    closedFolded: z.array(z.string()).catch([]),
     host: z.string().nullable().catch(null),
     project: z.string().nullable().catch(null),
     flags: z.array(z.enum(["unread", "important", "pinned", "uncommitted", "unpushed", "closed"])).catch([]),
