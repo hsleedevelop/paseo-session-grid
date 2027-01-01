@@ -12,6 +12,8 @@ import { useAgentTail, type TailLine } from "./use-agent-tail";
 export interface RunningSession {
   session: SessionRow;
   name: string;
+  /** The session's own title when `name` is another one. */
+  title: string | null;
   cache: CacheLeft | undefined;
   host: string | null;
   pinned: boolean;
@@ -63,7 +65,7 @@ function activityOf(line: TailLine | undefined): string {
 }
 
 function RunningCard(props: RunningSession & { theme: PluginTheme; active: boolean; now: number; frame: "card" | "first" | "row" }) {
-  const { theme, session, name, cache, host, pinned, onOpen, active, now, frame } = props;
+  const { theme, session, name, title, cache, host, pinned, onOpen, active, now, frame } = props;
   const { colors } = theme;
   const tone = stateColor(theme, "running");
   const agent = { hostId: session.hostId, id: session.agentId };
@@ -86,7 +88,10 @@ function RunningCard(props: RunningSession & { theme: PluginTheme; active: boole
     >
       <View style={{ flexDirection: "row", gap: 10 }}>
         <View style={{ paddingTop: 4 }}><StatusRing color={tone} filled motion="spin" /></View>
-        <Text numberOfLines={2} style={{ flex: 1, minWidth: 0, color: colors.foreground, fontSize: 14, lineHeight: 21, fontWeight: "600" }}>{name}</Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text numberOfLines={2} style={{ color: colors.foreground, fontSize: 14, lineHeight: 21, fontWeight: "600" }}>{name}</Text>
+          {title ? <Text numberOfLines={1} style={small}>{title}</Text> : null}
+        </View>
         {pinned ? <View style={{ paddingTop: 5 }}><Icon name="Pin" size={12} color={colors.accent} /></View> : null}
       </View>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 7, backgroundColor: withAlpha(tone, 0.08) }}>

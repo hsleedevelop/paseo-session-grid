@@ -79,6 +79,15 @@ test("live states replace the listed ones, except for archived sessions", () => 
   assert.deepEqual(withLiveStates(rows, live).map((r) => r.state), ["open", "waiting", "archived", "error"]);
 });
 
+test("a session is closed only while it is open and its runtime has stopped", () => {
+  const rows = [row("stopped", null), row("idle", null, { status: "idle" }), row("unread", null, { requiresAttention: true }), row("gone", null, { archivedAt: "2026-12-02T00:00:00.000Z" })];
+  const closed = (list: typeof rows) => list.filter((r) => r.closed).map((r) => r.agentId);
+  assert.deepEqual(closed(rows), ["stopped"]);
+  // The live status wins: one was reopened, one stopped, and one was read.
+  assert.deepEqual(closed(withLiveStates(rows, new Map([["h/stopped", "idle"], ["h/idle", "closed"], ["h/unread", "closed"], ["h/gone", "closed"]]))), ["idle", "unread"]);
+  assert.deepEqual(closed(withLiveStates(rows, new Map([["h/stopped", "waiting"]]))), []);
+});
+
 const brief = (item: TimelineItem) =>
   item.type === "session" ? `${item.row.agentId}${item.last ? "." : ""}` : `${item.type === "day" ? item.day : "cache"} ${item.count}`;
 

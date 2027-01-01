@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CacheLeft } from "../client/cache-model.ts";
 import type { Note } from "../shared/notes.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
-import { foldersInUse, promptedText, textParts, todoBoard } from "../client/todo-model.ts";
+import { foldersInUse, promptedText, textParts, titleBeside, todoBoard } from "../client/todo-model.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const AT = "2026-12-24T03:00:00.000Z";
@@ -109,4 +109,10 @@ test("only web links in a note become links", () => {
 test("the time since a prompt is in minutes, then hours", () => {
   const ago = (minutes: number) => promptedText(new Date(NOW - minutes * 60_000).toISOString(), NOW);
   assert.deepEqual([0, 12, 60, 135].map(ago), ["방금 지시", "12분 전 지시", "1시간 전 지시", "2시간 15분 전 지시"]);
+});
+
+test("a session's own title shows only when its note calls it something else", () => {
+  const beside = (title: string | null, name?: string) => titleBeside({ row: row("a", { title }), note: name === undefined ? null : note("todo", { name }) });
+  assert.equal(beside("Failed to fetch", "Job Radar"), "Failed to fetch");
+  for (const [title, name] of [["Same", "Same "], ["Alone", undefined], ["Alone", ""], [null, "Job Radar"], [" ", "Job Radar"]] as const) assert.equal(beside(title, name), null);
 });

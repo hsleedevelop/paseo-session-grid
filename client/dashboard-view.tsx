@@ -8,6 +8,7 @@ import { DASHBOARD_PREFERENCES } from "../shared/preferences";
 import type { CacheLeft } from "./cache-model";
 import { Chip } from "./chip";
 import { fillComposer } from "./composer-source";
+import { STATUS_LABEL } from "./filters";
 import { gitBadges, removal, type GitBadge, type Tone } from "./git-state";
 import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
@@ -18,7 +19,7 @@ import { StatusRing } from "./tile";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
 import { buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
-import { foldersInUse, isImportant, textParts, todoBoard, type TodoItem, type TodoSection } from "./todo-model";
+import { foldersInUse, isImportant, textParts, titleBeside, todoBoard, type TodoItem, type TodoSection } from "./todo-model";
 import { useAppActive } from "./use-app-active";
 import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
@@ -273,7 +274,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           <Section theme={theme} mark={<StatusRing color={stateColor(theme, "running")} filled motion="spin" />} title="실행 중" count={running.length} {...fold("running")} color={stateColor(theme, "running")}>
             <RunningSessions
               theme={theme}
-              sessions={running.map((item) => ({ ...common(item), session: item.row, name: nameOf(item) }))}
+              sessions={running.map((item) => ({ ...common(item), session: item.row, name: nameOf(item), title: titleBeside(item) }))}
               columns={layout.compact || width < WIDE ? 1 : width >= THREE_COLUMNS ? 3 : 2}
               list={shape === "list"}
               active={appActive}
@@ -491,6 +492,7 @@ function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject }: 
   const { colors } = theme;
   const { row: session, outdated } = item;
   const state = STATE_TEXT[session.state];
+  const title = titleBeside(item);
   return (
     <View style={{ gap: 4 }}>
       <Pressable accessibilityRole="link" accessibilityLabel={`${nameOf(item)} 열기`} disabled={!onOpen} onPress={onOpen}>
@@ -498,11 +500,13 @@ function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject }: 
           <Text style={{ color: hovered ? colors.accent : colors.foreground, fontSize: 13, lineHeight: 20, fontWeight: "400" }} numberOfLines={2}>{nameOf(item)}</Text>
         )}
       </Pressable>
+      {title ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: 11 }}>{title}</Text> : null}
       <View style={row}>
         {pinned ? <Icon name="Pin" size={11} color={colors.accent} /> : null}
         {showProject ? <Text style={{ color: projectColor(session.project), fontSize: 11 }}>{session.project}</Text> : null}
         {isImportant(item) ? <Badge text="중요" color={colors.statusDanger} /> : null}
         {state ? <Badge text={state} color={stateColor(theme, session.state)} /> : null}
+        {session.closed ? <Badge text={STATUS_LABEL.closed} color={colors.foregroundMuted} /> : null}
         {outdated && session.state !== "running" ? <Badge text="요약이 오래됨" color={colors.statusWarning} /> : null}
         {host ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{host}</Text> : null}
         {cache ? <CacheLabel theme={theme} cache={cache} /> : null}

@@ -27,6 +27,10 @@ export function isOutdated(note: Note, row: SessionRow): boolean {
   return note.at !== row.at || row.state === "running" || (row.attentionAt !== null && Date.parse(row.attentionAt) > Date.parse(note.readAt));
 }
 
+/** The session's own title, as the grid shows it, when its note calls it something else. */
+export const titleBeside = ({ row, note }: Pick<TodoItem, "row" | "note">): string | null =>
+  note?.name && row.title?.trim() && row.title.trim() !== note.name.trim() ? row.title.trim() : null;
+
 export const isImportant = ({ note, outdated }: TodoItem): boolean => note !== null && !outdated && note.important;
 
 function sectionOf({ row, note, outdated }: TodoItem, pinned: boolean, cached: boolean, now: number): TodoSection {

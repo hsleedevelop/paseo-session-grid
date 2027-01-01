@@ -17,6 +17,8 @@ export interface SessionRow {
   branch: string | null;
   labels: readonly string[];
   state: SessionState;
+  /** An open session whose runtime has stopped, which the grid marks Closed. */
+  closed: boolean;
   sub: boolean;
   background: boolean;
   createdAt: string;
@@ -65,6 +67,7 @@ function stateOf(agent: ListedSession): SessionState {
 }
 
 export function toSessionRow(hostId: string, agent: ListedSession, project: ListedProject | null | undefined): SessionRow {
+  const state = stateOf(agent);
   return {
     key: `${hostId}/${agent.id}`,
     hostId,
@@ -78,7 +81,8 @@ export function toSessionRow(hostId: string, agent: ListedSession, project: List
     branch: project?.checkout?.currentBranch ?? null,
     // Paseo keeps its own bookkeeping in labels too.
     labels: Object.entries(agent.labels).filter(([name]) => !name.startsWith("paseo")).flat(),
-    state: stateOf(agent),
+    state,
+    closed: state === "open" && agent.status === "closed",
     sub: PARENT_LABEL in agent.labels,
     background: agent.background ?? false,
     createdAt: agent.createdAt,
@@ -105,8 +109,9 @@ export function withLiveStates(rows: readonly SessionRow[], live: ReadonlyMap<st
   return rows.map((row) => {
     const status = row.state === "archived" ? undefined : live.get(row.key);
     if (status === undefined) return row;
-    const state = (status === "idle" || status === "closed" ? "open" : status) as SessionState;
-    return state === row.state ? row : { ...row, state };
+    const closed = status === "closed";
+    const state = (status === "idle" || closed ? "open" : status) as SessionState;
+    return state === row.state && closed === row.closed ? row : { ...row, state, closed };
   });
 }
 
