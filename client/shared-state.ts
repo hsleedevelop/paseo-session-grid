@@ -3,6 +3,7 @@ import type { ComposerSource } from "./composer-source";
 import type { NoteSource } from "./note-source";
 import type { PinSource } from "./pin-source";
 import type { ReplyWaitSource } from "./reply-wait-source";
+import type { CleanupRequest } from "./todo-model";
 import type { UnlistedSource } from "./unlisted-source";
 import type { CacheSource } from "./use-cache-times";
 
@@ -36,6 +37,8 @@ interface SharedState {
   unlisted: Set<UnlistedSource>;
   /** Each host's sessions whose last reply needs an answer. Owned by reply-wait-source.ts. */
   replyWaits: Set<ReplyWaitSource>;
+  /** Sessions being tidied up, by row key, so they stay so when the dashboard is opened again. Owned by dashboard-view.tsx. */
+  cleanups: ReadonlyMap<string, CleanupRequest>;
 }
 
 const KEY = Symbol.for("paseo-session-grid.shared.v1");
@@ -56,6 +59,7 @@ function share(): SharedState {
   state.cache ??= { sources: new Set(), listeners: new Set() };
   state.unlisted ??= new Set();
   state.replyWaits ??= new Set();
+  state.cleanups ??= new Map();
   return state as SharedState;
 }
 

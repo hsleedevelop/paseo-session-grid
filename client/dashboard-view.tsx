@@ -15,11 +15,12 @@ import { projectColor, withAlpha } from "./palette";
 import { useHostPins } from "./pin-source";
 import { RunningSessions } from "./running-sessions";
 import { CacheLabel, SessionNotices, stateColor } from "./session-parts";
+import { shared } from "./shared-state";
 import { StatusRing } from "./tile";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
 import { buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
-import { foldersInUse, isImportant, textParts, titleBeside, todoBoard, type TodoItem, type TodoSection } from "./todo-model";
+import { cleanupEnded, foldersInUse, isImportant, textParts, titleBeside, todoBoard, type CleanupRequest, type TodoItem, type TodoSection } from "./todo-model";
 import { useAppActive } from "./use-app-active";
 import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
@@ -53,7 +54,9 @@ const FLAGS: readonly (readonly [Flag, string])[] = [
   ["closed", STATUS_LABEL.closed],
 ];
 /** The parts that collapse from their title; the groups inside step 2 keep their own state. */
-const SECTION_KEYS = ["running", "step1", "step2", "step3", "unwritten"];
+const SECTION_KEYS = ["running", "step1", "step2", "step3", "cleaning", "unwritten"];
+/** Between two turns the tidying session looks done for a moment. */
+const CLEANUP_SETTLE_MS = 5_000;
 const PROJECT_CHIPS = 8;
 /** Thread cards stand side by side from this width. */
 const TWO_COLUMNS = 1080;
@@ -109,6 +112,13 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [replying, setReplying] = useState<readonly TodoItem[] | null>(null);
   const [closing, setClosing] = useState<readonly TodoItem[] | null>(null);
+  const [cleanups, setCleanups] = useState(shared.cleanups);
+  const changeCleanups = (edit: (all: Map<string, CleanupRequest>) => void) => {
+    const next = new Map(shared.cleanups);
+    edit(next);
+    shared.cleanups = next;
+    setCleanups(next);
+  };
   const [width, setWidth] = useState(0);
   const wide = !layout.compact && width >= WIDE;
 
@@ -143,7 +153,9 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const threads = allThreads.filter(({ members }) => members.some(({ item }) => found(item)));
   const urgent = threads.filter(({ section }) => section === "now");
   const unfinished = threads.filter(({ section }) => section !== "now");
-  const toClose = of("close");
+  const isCleaning = ({ row: session }: TodoItem) => cleanups.has(session.key);
+  const toClose = of("close").filter((item) => !isCleaning(item));
+  const cleaning = of("close").filter(isCleaning);
   const allShownChosen = toClose.every((item) => chosen.has(choiceOf(item)));
   const inUse = foldersInUse(rows, board.get("close") ?? [], notes.git);
   const everyItem = [...board.values()].flat();
@@ -156,7 +168,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const isSent = (item: TodoItem) => sent.has(choiceOf(item));
   // From everything, not only what the filters show, so sessions can be chosen with one filter after another.
   const answerable = allThreads.flatMap(({ members }) => members.filter(({ role, item }) => role === "own" && replyOf(item) && !isSent(item)).map(({ item }) => item));
-  const closable = board.get("close") ?? [];
+  const closable = (board.get("close") ?? []).filter((item) => !isCleaning(item));
   const answers = answerable.filter((item) => chosen.has(choiceOf(item)));
   const closes = closable.filter((item) => chosen.has(choiceOf(item)));
   // A session that went on or was archived leaves the selection for good, also when it comes back.
@@ -165,6 +177,18 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
     const valid = new Set(selectable.split(","));
     setChosen((all) => ([...all].every((key) => valid.has(key)) ? all : new Set([...all].filter((key) => valid.has(key)))));
   }, [selectable]);
+  const endedCleanups = [...cleanups].filter(([, request]) => cleanupEnded(request, rows.find(({ key }) => key === request.closer), now)).map(([key]) => key).join(",");
+  useEffect(() => {
+    if (!endedCleanups) return;
+    const timer = setTimeout(() => changeCleanups((all) => endedCleanups.split(",").forEach((key) => all.delete(key))), CLEANUP_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [endedCleanups]);
+  const startCleanup = (items: readonly TodoItem[], { hostId, agentId }: NonNullable<Notes["closer"]>) => {
+    const closer = `${hostId}/${agentId}`;
+    const request = { closer, closerAt: rows.find(({ key }) => key === closer)?.at ?? null, sentAt: Date.now() };
+    changeCleanups((all) => items.forEach((item) => all.set(item.row.key, request)));
+    choose(items.map(choiceOf), false);
+  };
 
   const choose = (keys: readonly string[], on: boolean) =>
     setChosen((all) => new Set(on ? [...all, ...keys] : [...all].filter((key) => !keys.includes(key))));
@@ -218,7 +242,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const running = of("running");
   const unwritten = of("unwritten");
   // A part that is not on screen must not keep the button on "Collapse all".
-  const hiddenParts = [running.length === 0 && "running", unwritten.length === 0 && "unwritten"];
+  const hiddenParts = [running.length === 0 && "running", cleaning.length === 0 && "cleaning", unwritten.length === 0 && "unwritten"];
   const anyOpen = SECTION_KEYS.some((key) => !folded.includes(key) && !hiddenParts.includes(key));
 
   return (
@@ -359,6 +383,16 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
           )}
         </Section>
 
+        {cleaning.length > 0 ? (
+          <Section theme={theme} mark={<StatusRing color={stateColor(theme, "running")} filled motion="spin" />} title="정리 중" count={cleaning.length} {...fold("cleaning")} color={stateColor(theme, "running")}>
+            <RowTable theme={theme} wide={wide} text="한 일">
+              {cleaning.map((item) => (
+                <CloseRow key={item.row.key} {...common(item)} git={notes.git[item.row.agentId]} inUse={inUse(item.row)} wide={wide} chosen={false} />
+              ))}
+            </RowTable>
+          </Section>
+        ) : null}
+
         {unwritten.length > 0 ? (
           <View style={{ gap: 8 }}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: fold("unwritten").expanded }} onPress={fold("unwritten").onToggle} style={row}>
@@ -381,7 +415,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
       ) : null}
       {replying ? <ReplyDialog theme={theme} items={replying} onSent={(keys) => { choose(keys, false); setSent((all) => new Set([...all, ...keys])); }} onClose={() => setReplying(null)} /> : null}
       {closing && notes.closer ? (
-        <CloseDialog theme={theme} items={closing} git={notes.git} inUse={inUse} closer={notes.closer} onSent={(keys) => choose(keys, false)} onClose={() => setClosing(null)} />
+        <CloseDialog theme={theme} items={closing} git={notes.git} inUse={inUse} closer={notes.closer} onSent={startCleanup} onClose={() => setClosing(null)} />
       ) : null}
     </View>
   );
@@ -833,7 +867,7 @@ function CloseRow({ git, inUse, wide, chosen, choose, ...props }: ItemProps & {
   inUse: boolean;
   wide: boolean;
   chosen: boolean;
-  /** Missing without a session that tidies up. */
+  /** Missing without a session that tidies up, or while it tidies up this one. */
   choose?: (on: boolean) => void;
 }) {
   const { theme, item } = props;
@@ -945,7 +979,7 @@ function CloseDialog({ theme, items, git, inUse, closer, onSent, onClose }: {
   git: Notes["git"];
   inUse: (row: SessionRow) => boolean;
   closer: NonNullable<Notes["closer"]>;
-  onSent: (keys: string[]) => void;
+  onSent: (items: readonly TodoItem[], closer: NonNullable<Notes["closer"]>) => void;
   onClose: () => void;
 }) {
   const { colors } = theme;
@@ -956,7 +990,8 @@ function CloseDialog({ theme, items, git, inUse, closer, onSent, onClose }: {
     const list = items.map((item) => `- ${nameOf(item)} (${item.row.agentId.slice(0, 8)})${REMOVAL_REQUEST[removal(git[item.row.agentId], inUse(item.row))]}`);
     try {
       await sendTo(closer.hostId, closer.agentId, `아래 ${items.length}개 세션을 정리 절차대로 닫아줘. 닫기 직전에 다시 확인하고, 남은 것이 있으면 닫지 말고 알려줘.\n${list.join("\n")}`);
-      onSent(items.map(choiceOf));
+      // From the render of the press, so it knows the last prompt from before the request.
+      onSent(items, closer);
       toast.show("정리를 요청했습니다. 결과는 정리를 맡은 세션에 올라옵니다.");
       onClose();
     } catch (error) {

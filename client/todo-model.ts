@@ -79,6 +79,27 @@ export function todoBoard(
   return board;
 }
 
+/** A finished session the tidying session was asked to archive from the dashboard. */
+export interface CleanupRequest {
+  /** Row key of the session that tidies up. */
+  closer: string;
+  /** Its last prompt before the request. Null when it was not listed. */
+  closerAt: string | null;
+  sentAt: number;
+}
+
+/** Releases a request whose end cannot be seen, such as when the host went away. */
+const CLEANUP_LIMIT_MS = 3_600_000;
+
+/**
+ * Whether the tidying session is done with a request. Those it archived are gone by then, so what is
+ * left it chose not to close. Waiting counts as done: it often ends by asking about what is left.
+ */
+export function cleanupEnded({ closerAt, sentAt }: CleanupRequest, closer: SessionRow | undefined, now: number): boolean {
+  if (now - sentAt >= CLEANUP_LIMIT_MS) return true;
+  return closer !== undefined && closerAt !== null && closer.at !== closerAt && closer.state !== "running";
+}
+
 const folderKey = (hostId: string, cwd: string) => `${hostId}:${cwd}`;
 
 /** The folders of sessions that are not finished. Their worktrees must stay. */

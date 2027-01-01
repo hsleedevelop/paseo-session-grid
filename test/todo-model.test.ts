@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CacheLeft } from "../client/cache-model.ts";
 import type { Note } from "../shared/notes.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
-import { foldersInUse, promptedText, textParts, titleBeside, todoBoard } from "../client/todo-model.ts";
+import { cleanupEnded, foldersInUse, promptedText, textParts, titleBeside, todoBoard } from "../client/todo-model.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const AT = "2026-12-24T03:00:00.000Z";
@@ -123,4 +123,15 @@ test("the closed sessions left out otherwise can be added", () => {
     [...todoBoard(rows, { notes: {}, hidden: ["hidden", "idle"] }, () => false, () => undefined, NOW, allClosed).values()].flat().map(({ row }) => row.agentId).sort();
   assert.deepEqual(ids(), ["open"]);
   assert.deepEqual(ids(true), ["hidden", "open", "sub"]);
+});
+
+test("a cleanup ends with the turn that answers it, or after an hour", () => {
+  const before = row("closer").at;
+  const later = { lastUserMessageAt: "2026-12-24T09:00:00.000Z" };
+  const ended = (closer: ReturnType<typeof row> | undefined, closerAt: string | null = before, now = NOW) => cleanupEnded({ closer: "h/closer", closerAt, sentAt: NOW }, closer, now);
+  // Not started yet, at work, gone from the list, and never listed.
+  for (const closer of [row("closer"), row("closer", { ...later, status: "running" }), undefined]) assert.equal(ended(closer), false);
+  assert.equal(ended(row("closer", later), null), false);
+  for (const extra of [{}, { status: "error" }, { pendingPermissions: [{}] }]) assert.equal(ended(row("closer", { ...later, ...extra })), true);
+  assert.equal(ended(undefined, before, NOW + 3_600_000), true);
 });
