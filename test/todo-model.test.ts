@@ -116,3 +116,11 @@ test("a session's own title shows only when its note calls it something else", (
   assert.equal(beside("Failed to fetch", "Job Radar"), "Failed to fetch");
   for (const [title, name] of [["Same", "Same "], ["Alone", undefined], ["Alone", ""], [null, "Job Radar"], [" ", "Job Radar"]] as const) assert.equal(beside(title, name), null);
 });
+
+test("the closed sessions left out otherwise can be added", () => {
+  const rows = [row("open"), row("hidden"), row("sub", { labels: { "paseo.parent-agent-id": "x" } }), row("idle", { status: "idle" }), row("background", { background: true })];
+  const ids = (allClosed?: boolean) =>
+    [...todoBoard(rows, { notes: {}, hidden: ["hidden", "idle"] }, () => false, () => undefined, NOW, allClosed).values()].flat().map(({ row }) => row.agentId).sort();
+  assert.deepEqual(ids(), ["open"]);
+  assert.deepEqual(ids(true), ["hidden", "open", "sub"]);
+});

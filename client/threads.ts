@@ -156,7 +156,7 @@ export function buildThreads(board: ReadonlyMap<TodoSection, readonly TodoItem[]
     });
 }
 
-export type Flag = "unread" | "important" | "pinned" | "uncommitted" | "unpushed";
+export type Flag = "unread" | "important" | "pinned" | "uncommitted" | "unpushed" | "closed";
 
 /** What a session is searched and filtered by. */
 export interface Facts {

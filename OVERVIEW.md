@@ -74,7 +74,7 @@ The first two show one card for each piece of work, or with **Show list** the sa
 
 A suggested answer has two buttons: **바로 보내기** sends it as it stands, and **입력창에 넣고 열기** puts it in the session's composer, after anything already typed there, and opens the session. The second needs this version of the plugin on the session's host; otherwise the answer is copied. Choose several cards to edit and send their answers together, or several finished sessions to ask one session of yours to tidy up and archive them. The plugin itself deletes nothing.
 
-Search covers names, notes, projects, branches and change requests, and every word has to match. Filter by host, project, unread, important, pinned, uncommitted, and not pushed or merged; the last five show only while they find something. A card stays whole when one of its sessions matches.
+Search covers names, notes, projects, branches and change requests, and every word has to match. Filter by host, project, unread, important, pinned, uncommitted, not pushed or merged, and closed; the last six show only while they find something. **Closed** opens every section while it is on, and adds the closed subagents and hidden sessions the dashboard leaves out otherwise, so it counts the same sessions as in the grid. A card stays whole when one of its sessions matches.
 
 The plugin does not write the notes. It reads `plugin-data/grid-view/notes.json` in the Paseo home of each host, which a script or an agent of yours keeps, and shows a change within a few seconds. Statuses, unread marks and prompt cache times are live, as in the grid. When a session went on after its note was written, the note is marked as old and its answer is taken away.
 

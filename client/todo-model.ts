@@ -46,7 +46,8 @@ function sectionOf({ row, note, outdated }: TodoItem, pinned: boolean, cached: b
 
 /**
  * Every open session by section, most pressing first: what blocks the agent, then the caches with most
- * to lose as in the timeline, then important notes, pinned sessions and the latest.
+ * to lose as in the timeline, then important notes, pinned sessions and the latest. `allClosed` adds
+ * the closed sessions it leaves out otherwise, so they are the ones the grid counts.
  */
 export function todoBoard(
   rows: readonly SessionRow[],
@@ -54,13 +55,15 @@ export function todoBoard(
   isPinned: (row: SessionRow) => boolean,
   cacheOf: (row: SessionRow) => CacheLeft | undefined,
   now: number,
+  allClosed = false,
 ): Map<TodoSection, TodoItem[]> {
   const leftOut = new Set(hidden);
   const board = new Map<TodoSection, TodoItem[]>();
   for (const row of rows) {
     if (row.state === "archived") continue;
     // Subagents, background sessions and hidden ones show only while they cannot go on without the user.
-    if (!needsUser(row) && (row.sub || row.background || leftOut.has(row.agentId))) continue;
+    const added = allClosed && row.closed && !row.background;
+    if (!needsUser(row) && !added && (row.sub || row.background || leftOut.has(row.agentId))) continue;
     const note = notes[row.agentId] ?? null;
     const item = { row, note, outdated: note !== null && isOutdated(note, row) };
     const section = sectionOf(item, isPinned(row), cacheOf(row) !== undefined, now);

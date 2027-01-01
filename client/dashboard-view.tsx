@@ -49,6 +49,7 @@ const FLAGS: readonly (readonly [Flag, string])[] = [
   ["pinned", "Pinned"],
   ["uncommitted", "Uncommitted"],
   ["unpushed", "Unmerged"],
+  ["closed", STATUS_LABEL.closed],
 ];
 /** The parts that collapse from their title; the groups inside step 2 keep their own state. */
 const SECTION_KEYS = ["running", "step1", "step2", "step3", "unwritten"];
@@ -95,7 +96,12 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const appActive = useAppActive();
   const caches = useCacheTimes(appActive);
   const now = useNow(appActive);
-  const [{ order, layout: shape, folded, ...filters }, setPreferences] = useDevicePreferences(DASHBOARD_PREFERENCES, DEFAULTS);
+  const [{ order, layout: shape, folded: savedFolds, ...filters }, setPreferences] = useDevicePreferences(DASHBOARD_PREFERENCES, DEFAULTS);
+  const closedOnly = filters.flags.includes("closed");
+  /** Closed sessions are mostly in the parts that start collapsed, so their filter opens every part and keeps the saved ones. */
+  const [closedFolds, setClosedFolds] = useState<readonly string[]>([]);
+  const folded: readonly string[] = closedOnly ? closedFolds : savedFolds;
+  const setFolded = (keys: string[]) => (closedOnly ? setClosedFolds(keys) : setPreferences({ folded: keys }));
   const [query, setQuery] = useState("");
   const [allProjects, setAllProjects] = useState(false);
   /** Answers sent from here, until the session has a new note: a second press must not send them again. */
@@ -108,7 +114,8 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
 
   const isPinned = ({ hostId, agentId }: SessionRow) => pins.get(hostId)?.has(agentId) ?? false;
   const hostLabel = (hostId: string) => hosts.find((h) => h.serverId === hostId)?.label ?? hostId;
-  const board = todoBoard(rows, notes, isPinned, ({ agentId }) => caches.live.get(agentId), now);
+  const boardOf = (allClosed: boolean) => todoBoard(rows, notes, isPinned, ({ agentId }) => caches.live.get(agentId), now, allClosed);
+  const board = boardOf(closedOnly);
   const factsOf = ({ row: session, note, outdated }: TodoItem) => {
     const badges = gitBadges(notes.git[session.agentId]);
     const git = notes.git[session.agentId];
@@ -116,6 +123,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
       session.state === "finished" && "unread",
       note !== null && !outdated && note.important && "important",
       isPinned(session) && "pinned",
+      session.closed && "closed",
       git?.isGit === true && git.worktree && git.dirty === true && "uncommitted",
       git?.isGit === true && git.pr?.state !== "merged" && (git.remote === null || git.unpushed > 0 || git.pr?.state === "open" || (git.worktree && git.ahead > 0)) && "unpushed",
     ];
@@ -139,6 +147,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const allShownChosen = toClose.every((item) => chosen.has(choiceOf(item)));
   const inUse = foldersInUse(rows, board.get("close") ?? [], notes.git);
   const everyItem = [...board.values()].flat();
+  const withClosed = closedOnly ? everyItem : [...boardOf(true).values()].flat();
   const shownProjects = [...new Set([...everyItem.map((item) => item.row.project), ...(filter.project === null ? [] : [filter.project])])]
     .map((name) => ({ name, count: everyItem.filter((item) => item.row.project === name && found(item, { project: null })).length }))
     .filter(({ name, count }) => count > 0 || name === filter.project)
@@ -194,7 +203,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   /** What a header needs to collapse its part. `key` names the part in the saved list. */
   const fold = (key: string) => ({
     expanded: !folded.includes(key),
-    onToggle: () => setPreferences({ folded: folded.includes(key) ? folded.filter((other) => other !== key) : [...folded, key] }),
+    onToggle: () => setFolded(folded.includes(key) ? folded.filter((other) => other !== key) : [...folded, key]),
   });
   const action = (label: string, icon: string, onPress: () => void) => (
     <Chip theme={theme} label={label} leading={<Icon name={icon} size={13} color={colors.accent} />} selected={false} onPress={onPress} />
@@ -249,17 +258,22 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
             {FLAGS.map(([flag, label]) => {
               const on = filter.flags.includes(flag);
               const others = filter.flags.filter((other) => other !== flag);
-              const count = everyItem.filter((item) => found(item, { flags: [...others, flag] })).length;
+              const count = (flag === "closed" ? withClosed : everyItem).filter((item) => found(item, { flags: [...others, flag] })).length;
               // One that finds nothing only takes room, unless it is on and has to be turned off.
               if (count === 0 && !on) return null;
-              return <Chip key={flag} theme={theme} label={label} count={count} selected={on} onPress={() => setPreferences({ flags: on ? others : [...others, flag] })} />;
+              const look = flag === "closed" ? { leading: <Icon name="History" size={12} color={stateColor(theme, "archived")} />, tint: stateColor(theme, "archived") } : {};
+              const toggle = () => {
+                if (flag === "closed") setClosedFolds([]);
+                setPreferences({ flags: on ? others : [...others, flag] });
+              };
+              return <Chip key={flag} theme={theme} label={label} count={count} selected={on} {...look} onPress={toggle} />;
             })}
             {shape === "cards"
               ? action("Show list", "Rows3", () => setPreferences({ layout: "list" }))
               : action("Show cards", "LayoutGrid", () => setPreferences({ layout: "cards" }))}
             {anyOpen
-              ? action("Collapse all", "ChevronsDownUp", () => setPreferences({ folded: [...new Set([...folded, ...SECTION_KEYS])] }))
-              : action("Expand all", "ChevronsUpDown", () => setPreferences({ folded: [] }))}
+              ? action("Collapse all", "ChevronsDownUp", () => setFolded([...new Set([...folded, ...SECTION_KEYS])]))
+              : action("Expand all", "ChevronsUpDown", () => setFolded([]))}
             {filtered ? action("Clear filters", "X", () => { setQuery(""); setPreferences(NO_FILTERS); }) : null}
           </View>
           <View style={row}>
@@ -479,6 +493,11 @@ function Badge({ text, color }: { text: string; color: string }) {
   );
 }
 
+/** The grid's mark for a session whose runtime has stopped. */
+function ClosedBadge({ theme }: { theme: PluginTheme }) {
+  return <View style={{ flexShrink: 0, paddingTop: 2 }}><Badge text={STATUS_LABEL.closed} color={stateColor(theme, "archived")} /></View>;
+}
+
 function GitCell({ theme, badge }: { theme: PluginTheme; badge: GitBadge | null }) {
   if (!badge) return null;
   const color = toneColor(theme, badge.tone);
@@ -488,25 +507,27 @@ function GitCell({ theme, badge }: { theme: PluginTheme; badge: GitBadge | null 
 }
 
 /** The session's name, which opens it, and its live status. Lists that are not grouped name the project too. */
-function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject }: ItemProps & { showProject: boolean }) {
+function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject, markClosed = true }: ItemProps & { showProject: boolean; markClosed?: boolean }) {
   const { colors } = theme;
   const { row: session, outdated } = item;
   const state = STATE_TEXT[session.state];
   const title = titleBeside(item);
   return (
     <View style={{ gap: 4 }}>
-      <Pressable accessibilityRole="link" accessibilityLabel={`${nameOf(item)} 열기`} disabled={!onOpen} onPress={onOpen}>
-        {({ hovered }: { pressed: boolean; hovered?: boolean }) => (
-          <Text style={{ color: hovered ? colors.accent : colors.foreground, fontSize: 13, lineHeight: 20, fontWeight: "400" }} numberOfLines={2}>{nameOf(item)}</Text>
-        )}
-      </Pressable>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+        <Pressable accessibilityRole="link" accessibilityLabel={`${nameOf(item)} 열기`} disabled={!onOpen} onPress={onOpen} style={{ flexShrink: 1 }}>
+          {({ hovered }: { pressed: boolean; hovered?: boolean }) => (
+            <Text style={{ color: hovered ? colors.accent : colors.foreground, fontSize: 13, lineHeight: 20, fontWeight: "400" }} numberOfLines={2}>{nameOf(item)}</Text>
+          )}
+        </Pressable>
+        {markClosed && session.closed ? <ClosedBadge theme={theme} /> : null}
+      </View>
       {title ? <Text numberOfLines={1} style={{ color: colors.foregroundMuted, fontSize: 11 }}>{title}</Text> : null}
       <View style={row}>
         {pinned ? <Icon name="Pin" size={11} color={colors.accent} /> : null}
         {showProject ? <Text style={{ color: projectColor(session.project), fontSize: 11 }}>{session.project}</Text> : null}
         {isImportant(item) ? <Badge text="중요" color={colors.statusDanger} /> : null}
         {state ? <Badge text={state} color={stateColor(theme, session.state)} /> : null}
-        {session.closed ? <Badge text={STATUS_LABEL.closed} color={colors.foregroundMuted} /> : null}
         {outdated && session.state !== "running" ? <Badge text="요약이 오래됨" color={colors.statusWarning} /> : null}
         {host ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{host}</Text> : null}
         {cache ? <CacheLabel theme={theme} cache={cache} /> : null}
@@ -678,7 +699,7 @@ function ThreadRow({ member, git, push, rail, chosen, choose, sent, onSent, colu
           <Text selectable style={{ color: member.role === "next" ? colors.foregroundMuted : colors.foreground, fontSize: list ? 14 : 15, lineHeight: 21, fontWeight: "600" }}>{fresh ? fresh.action || nameOf(item) : fallback}</Text>
         </>
       )}
-      {!columns ? <SessionLine {...props} /> : null}
+      {!columns ? <SessionLine {...props} markClosed={false} /> : null}
       {detail && (!quiet || full) ? (
         <Pressable accessibilityRole="button" accessibilityLabel={full ? "줄이기" : "전체 보기"} accessibilityState={{ expanded: full }} onPress={toggle}>
           <NoteText theme={theme} text={detail} muted lines={full ? undefined : list ? 1 : 2} />
@@ -737,6 +758,7 @@ function ThreadRow({ member, git, push, rail, chosen, choose, sent, onSent, colu
     <View style={{ flexDirection: "row", gap: 10 }}>
       {line}
       <View style={{ flex: 1, minWidth: 0, paddingBottom: space }}>{work}</View>
+      {session.closed ? <ClosedBadge theme={theme} /> : null}
       {check}
     </View>
   );

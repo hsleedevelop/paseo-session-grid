@@ -98,7 +98,7 @@ export const DASHBOARD_PREFERENCES = defineSettings({
     folded: z.array(z.string()).catch(["stuck", "running", "unwritten"]),
     host: z.string().nullable().catch(null),
     project: z.string().nullable().catch(null),
-    flags: z.array(z.enum(["unread", "important", "pinned", "uncommitted", "unpushed"])).catch([]),
+    flags: z.array(z.enum(["unread", "important", "pinned", "uncommitted", "unpushed", "closed"])).catch([]),
   }),
 });
 
