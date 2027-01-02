@@ -19,7 +19,7 @@ import { shared } from "./shared-state";
 import { StatusRing } from "./tile";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
-import { buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
+import { awaitsUser, buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
 import { cleanupEnded, foldersInUse, isImportant, textParts, titleBeside, todoBoard, type CleanupRequest, type TodoItem, type TodoSection } from "./todo-model";
 import { useAppActive } from "./use-app-active";
 import { useCacheTimes } from "./use-cache-times";
@@ -54,7 +54,7 @@ const FLAGS: readonly (readonly [Flag, string])[] = [
   ["closed", STATUS_LABEL.closed],
 ];
 /** The parts that collapse from their title; the groups inside step 2 keep their own state. */
-const SECTION_KEYS = ["running", "step1", "step2", "step3", "cleaning", "unwritten"];
+const SECTION_KEYS = ["approval", "running", "step1", "step2", "step3", "cleaning", "unwritten"];
 /** Between two turns the tidying session looks done for a moment. */
 const CLEANUP_SETTLE_MS = 5_000;
 const PROJECT_CHIPS = 8;
@@ -151,7 +151,8 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const allThreads = buildThreads(board, notes);
   // A thread stays whole when one of its sessions is found, so its order can still be read.
   const threads = allThreads.filter(({ members }) => members.some(({ item }) => found(item)));
-  const urgent = threads.filter(({ section }) => section === "now");
+  const awaiting = threads.filter(awaitsUser);
+  const urgent = threads.filter((thread) => thread.section === "now" && !awaitsUser(thread));
   const unfinished = threads.filter(({ section }) => section !== "now");
   const isCleaning = ({ row: session }: TodoItem) => cleanups.has(session.key);
   const toClose = of("close").filter((item) => !isCleaning(item));
@@ -242,7 +243,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
   const running = of("running");
   const unwritten = of("unwritten");
   // A part that is not on screen must not keep the button on "Collapse all".
-  const hiddenParts = [running.length === 0 && "running", cleaning.length === 0 && "cleaning", unwritten.length === 0 && "unwritten"];
+  const hiddenParts = [awaiting.length === 0 && "approval", running.length === 0 && "running", cleaning.length === 0 && "cleaning", unwritten.length === 0 && "unwritten"];
   const anyOpen = SECTION_KEYS.some((key) => !folded.includes(key) && !hiddenParts.includes(key));
 
   return (
@@ -304,6 +305,12 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
             {shownProjects.length > PROJECT_CHIPS ? <Chip theme={theme} label={allProjects ? "Show less" : `+${shownProjects.length - PROJECT_CHIPS} more`} selected={false} onPress={() => setAllProjects(!allProjects)} /> : null}
           </View>
         </View>
+
+        {awaiting.length > 0 ? (
+          <Section theme={theme} mark={<StatusRing color={stateColor(theme, "waiting")} filled motion="pulse" />} title={STATE_TEXT.waiting!} count={awaiting.length} {...fold("approval")} color={stateColor(theme, "waiting")}>
+            {threadList(awaiting)}
+          </Section>
+        ) : null}
 
         {running.length > 0 ? (
           <Section theme={theme} mark={<StatusRing color={stateColor(theme, "running")} filled motion="spin" />} title="실행 중" count={running.length} {...fold("running")} color={stateColor(theme, "running")}>

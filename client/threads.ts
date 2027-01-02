@@ -156,6 +156,9 @@ export function buildThreads(board: ReadonlyMap<TodoSection, readonly TodoItem[]
     });
 }
 
+/** Whether one of its agents waits for an approval or an answer. Such a thread is always `now`. */
+export const awaitsUser = ({ members }: Pick<Thread, "members">): boolean => members.some(({ item }) => item.row.state === "waiting");
+
 export type Flag = "unread" | "important" | "pinned" | "uncommitted" | "unpushed" | "closed";
 
 /** What a session is searched and filtered by. */

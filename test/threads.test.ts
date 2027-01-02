@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Note, Notes } from "../shared/notes.ts";
-import { buildThreads, intoColumns, matches, type BoardFilter, type Facts } from "../client/threads.ts";
+import { awaitsUser, buildThreads, intoColumns, matches, type BoardFilter, type Facts } from "../client/threads.ts";
 import { toSessionRow } from "../client/timeline-model.ts";
 import type { TodoItem, TodoSection } from "../client/todo-model.ts";
 
@@ -62,6 +62,12 @@ test("an agent that waits for an approval stays urgent whatever its note says", 
   const stopped = item("p", { ...after("app 1"), same: "a" });
   stopped.row = { ...stopped.row, state: "waiting" };
   assert.deepEqual(threads({ now: [stopped], reply: [item("a", { target: "app 1" })] })[0]!.slice(1), ["now", "p:own", "a:own"]);
+});
+
+test("a thread awaits the user when any of its agents does, but not for an error", () => {
+  const inState = (id: string, state: "waiting" | "error", note: Partial<Note> = {}) => ({ ...item(id, note), row: { ...row(id), state } });
+  const board = new Map<TodoSection, TodoItem[]>([["now", [inState("p", "waiting", { target: "app 1" }), inState("e", "error"), item("cached")]], ["reply", [item("a", { target: "app 1" })]]]);
+  assert.deepEqual(buildThreads(board, { git: {}, mrs }).map((thread) => [thread.key, thread.section, awaitsUser(thread)]), [["mr:app 1", "now", true], ["session:e", "now", false], ["session:cached", "now", false]]);
 });
 
 test("an old note keeps its change request but not what it says of others", () => {
