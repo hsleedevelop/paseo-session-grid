@@ -28,7 +28,7 @@ import { useDevicePreferences } from "./use-device-preferences";
 import { useLiveSessions } from "./use-live-sessions";
 import { useNow } from "./use-now";
 
-const STATE_TEXT: Partial<Record<SessionState, string>> = { waiting: "승인·답변 대기", error: "오류", running: "실행 중", finished: "안 읽음" };
+const STATE_TEXT: Partial<Record<SessionState, string>> = { waiting: "승인·답변 대기", error: "오류", running: "실행 중" };
 /** What is not finished yet, by what it takes to go on. */
 const OPEN_GROUPS: readonly { section: TodoSection; title: string }[] = [
   { section: "reply", title: "답만 주시면 진행" },
@@ -533,9 +533,25 @@ function Badge({ text, color }: { text: string; color: string }) {
   );
 }
 
+/** A badge's meaning as an icon alone, for a line too full for words. */
+function Mark({ icon, label, color }: { icon: string; label: string; color: string }) {
+  return <View accessible accessibilityRole="image" accessibilityLabel={label}><Icon name={icon} size={12} color={color} /></View>;
+}
+
 /** The grid's mark for a session whose runtime has stopped. */
 function ClosedBadge({ theme }: { theme: PluginTheme }) {
   return <View style={{ flexShrink: 0, paddingTop: 2 }}><Badge text={STATUS_LABEL.closed} color={stateColor(theme, "archived")} /></View>;
+}
+
+/** When the session last replied. An icon says so, as for the cache time beside it. */
+function ReplyTime({ theme, time }: { theme: PluginTheme; time: string }) {
+  const color = theme.colors.foregroundMuted;
+  return (
+    <View accessible accessibilityLabel={`마지막 응답 ${time}`} style={{ flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 }}>
+      <Icon name="ArrowDownLeft" size={12} color={color} />
+      <Text style={{ color, fontSize: 11, fontVariant: ["tabular-nums"] }}>{time}</Text>
+    </View>
+  );
 }
 
 function GitCell({ theme, badge }: { theme: PluginTheme; badge: GitBadge | null }) {
@@ -567,11 +583,11 @@ function SessionLine({ theme, item, cache, host, pinned, now, onOpen, showProjec
       <View style={row}>
         {pinned ? <Icon name="Pin" size={11} color={colors.accent} /> : null}
         {showProject ? <Text style={{ color: projectColor(session.project), fontSize: 11 }}>{session.project}</Text> : null}
-        {isImportant(item) ? <Badge text="중요" color={colors.statusDanger} /> : null}
-        {state ? <Badge text={state} color={stateColor(theme, session.state)} /> : null}
-        {outdated && session.state !== "running" ? <Badge text="요약이 오래됨" color={colors.statusWarning} /> : null}
+        {isImportant(item) ? <Mark icon="Flag" label="중요" color={colors.statusDanger} /> : null}
+        {session.state === "finished" ? <Mark icon="Mail" label="안 읽음" color={stateColor(theme, session.state)} /> : state ? <Badge text={state} color={stateColor(theme, session.state)} /> : null}
+        {outdated && session.state !== "running" ? <Mark icon="FileClock" label="요약이 오래됨" color={colors.statusWarning} /> : null}
         {host ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{host}</Text> : null}
-        {repliedAt ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{`${shortTime(repliedAt, now)} 응답`}</Text> : null}
+        {repliedAt ? <ReplyTime theme={theme} time={shortTime(repliedAt, now)} /> : null}
         {cache ? <CacheLabel theme={theme} cache={cache} /> : null}
       </View>
     </View>
