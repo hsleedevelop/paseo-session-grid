@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { shared } from "../client/shared-state.ts";
 import { replyWaitSince } from "../client/reply-wait-source.ts";
-import { createReplyWaits, lastReply, needsAnswer } from "../server/reply-waits.ts";
+import { answersAlert, createReplyWaits, lastReply, needsAnswer } from "../server/reply-waits.ts";
 
 const KEY = "test-key";
 const answers = (noul: unknown, status = 200) => (async () => Response.json({ answers: { waits: { noul } } }, { status })) as typeof fetch;
@@ -76,6 +76,22 @@ test("the reply is the last message of the turn that ended", () => {
   assert.deepEqual(lastReply(entries, "2"), { text: "Which one?", at: "3" });
   assert.equal(lastReply(entries, "3"), null);
   assert.equal(lastReply(entries, null), null);
+});
+
+test("only a list of links to other sessions is an alert answered for them", () => {
+  const link = (id: string) => `- waits: [Other [1]](paseo://h/srv_1/agent/${id}), for 31 minutes`;
+  const entry = (turnId: string, text: string) => ({ turnId, timestamp: "1", item: { type: "user_message", text } });
+  const alert = (...prompts: string[]) => answersAlert([entry("1", "Hi"), ...prompts.map((text) => entry("2", text))], "2");
+  assert.equal(alert(`From a script.\n${link("a")}`), true);
+  assert.equal(alert(`From a script.\n\n${link("a")}\n${link("b")}\n`), true);
+  // About no session, only partly, a link in a sentence, more to do, and joined by the user.
+  assert.equal(alert("From a script.\n- sessions could not be read"), false);
+  assert.equal(alert(`From a script.\n${link("a")}\n- sessions could not be read`), false);
+  assert.equal(alert("Look at [Other](paseo://h/srv_1/agent/a)\nand fix it"), false);
+  assert.equal(alert(`Look at these\n${link("a")}\nand fix them`), false);
+  assert.equal(alert(`From a script.\n${link("a")}`, "And fix it"), false);
+  assert.equal(alert(), false);
+  assert.equal(answersAlert([entry("2", `From a script.\n${link("a")}`)], null), false);
 });
 
 async function waitsFile(t: TestContext) {

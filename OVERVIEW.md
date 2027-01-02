@@ -30,6 +30,8 @@ A session also waits when its last reply asks you something in plain sentences, 
 
 This needs a TypeSafe API key in the environment of the Paseo daemon, as `TYPESAFE_API_KEY`. With the key, the end of each finished turn's last message, at most 1,500 characters, is sent to TypeSafe (`api.typesafe.ai`), whose Jev model says whether it needs an answer. Turns of background sessions are not sent. The host keeps which sessions wait and since when, not the text. Without the key nothing is sent, and when TypeSafe does not answer within 3 seconds, only approvals and answer buttons count as waiting. Each host judges its own sessions, so each needs the key and version 1.18 or later of the plugin. The model can be wrong: a session marked by mistake stays marked until its next turn.
 
+When a script of yours tells a session about others that wait, the reply passes on their questions. So a reply to a prompt that is one line followed by a list in which every item links another session, as `[title](paseo://h/…/agent/…)`, is neither sent nor marked. Those sessions wait themselves.
+
 ## Filters
 
 The bar at the top picks one host or all of them, chats or terminals, main sessions or subagents, and one status. The Idle and Closed chips each add sessions to the selected status and start off. Closed shows saved conversations whose runtime has stopped. A closed conversation with an unread completion still appears under Finished. You can also filter by provider, sort by status, recent activity, creation time or name, and group cards by project or host. Search matches titles, projects, workspaces, branches, models, labels and hosts, and the recent conversation of each chat (its last 200 timeline items). Your choices are kept on each device.

@@ -72,6 +72,23 @@ export function lastReply(entries: readonly TurnEntry[], turnId: string | null):
   return entry ? { text: entry.item.text!, at: entry.timestamp } : null;
 }
 
+const SESSION_ITEM = /^[-*] .*\]\(paseo:\/\/\S+\/agent\/\S+\)/;
+
+/** Whether a prompt is an alert about other sessions: one line, then a list in which each item links one. */
+function isSessionAlert(prompt: string): boolean {
+  const [, ...items] = prompt.split("\n").map((line) => line.trim()).filter(Boolean);
+  return items.length > 0 && items.every((line) => SESSION_ITEM.test(line));
+}
+
+/**
+ * Whether the turn only answers such an alert. Those sessions wait themselves, so the questions the
+ * reply passes on are not this one's. Any other message in the same turn makes them the user's.
+ */
+export function answersAlert(entries: readonly TurnEntry[], turnId: string | null): boolean {
+  const prompts = turnId === null ? [] : entries.filter(({ item, turnId: id }) => id === turnId && item.type === "user_message");
+  return prompts.length > 0 && prompts.every(({ item }) => isSessionAlert(item.text ?? ""));
+}
+
 /** The sessions of this host whose last reply needs an answer. Keeps when each was written, never the text. */
 export function createReplyWaits(file: string, judge: (reply: string) => Promise<boolean>) {
   const watchers = new Set<(waits: { id: string; at: string }[]) => void>();
@@ -136,7 +153,7 @@ export function registerReplyWaits(server: PluginServerContext) {
     if (outcome.kind !== "completed" || agent.background) return;
     await store.turnEnded(agent.id, async () => {
       const page = await paseo.agents.ref(agent.id).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
-      return page.error ? null : lastReply(page.entries, turnId);
+      return page.error || answersAlert(page.entries, turnId) ? null : lastReply(page.entries, turnId);
     });
   });
   server.handle(replyWaitsSubscription, async (_input, { push }) => {
