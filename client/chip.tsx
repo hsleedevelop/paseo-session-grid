@@ -6,6 +6,7 @@ import { withAlpha } from "./palette";
 export function Chip(props: {
   theme: PluginTheme;
   label: string;
+  role?: "button" | "tab";
   count?: number;
   selected: boolean;
   disabled?: boolean;
@@ -19,7 +20,8 @@ export function Chip(props: {
   const { colors } = props.theme;
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={props.role ?? "button"}
+      aria-selected={props.role === "tab" ? props.selected : undefined}
       accessibilityState={{ selected: props.selected, disabled: props.disabled }}
       accessibilityLabel={props.count === undefined ? props.label : `${props.label}, ${props.count}`}
       disabled={props.disabled}

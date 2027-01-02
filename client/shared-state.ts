@@ -1,6 +1,7 @@
 import type { Expiring } from "./cache-model";
 import type { ComposerSource } from "./composer-source";
 import type { NoteSource } from "./note-source";
+import type { PanoramaSource } from "./panorama-source";
 import type { PinSource } from "./pin-source";
 import type { ReplyWaitSource } from "./reply-wait-source";
 import type { CleanupRequest } from "./todo-model";
@@ -29,6 +30,8 @@ interface SharedState {
   hostPins: { sources: Set<PinSource>; listeners: Set<() => void>; version: number };
   /** Each host's session notes and the components that show them. Owned by note-source.ts. */
   hostNotes: { sources: Set<NoteSource>; listeners: Set<() => void>; version: number };
+  /** Each host's projects with their documents, and the components that show them. Owned by panorama-source.ts. */
+  panoramas: { sources: Set<PanoramaSource>; listeners: Set<() => void>; version: number };
   /** Each host's way to its agents' composers. Owned by composer-source.ts. */
   composers: Set<ComposerSource>;
   /** Each host's prompt cache times and the open screens that show them. Owned by use-cache-times.ts. */
@@ -55,6 +58,7 @@ function share(): SharedState {
   state.pendingPin ??= null;
   state.hostPins ??= { sources: new Set(), listeners: new Set(), version: 0 };
   state.hostNotes ??= { sources: new Set(), listeners: new Set(), version: 0 };
+  state.panoramas ??= { sources: new Set(), listeners: new Set(), version: 0 };
   state.composers ??= new Set();
   state.cache ??= { sources: new Set(), listeners: new Set() };
   state.unlisted ??= new Set();

@@ -52,7 +52,15 @@ The grid's **Projects** chip or **Open session projects** in the Command Center 
 
 Choosing a card opens the timeline with only that project, replacing the filters the timeline had. Projects with the same name share a card, also across hosts, as in the timeline. Background sessions are not counted, and a project without any session has no card.
 
-**Open Panorama** on a card shows where that project stands on one page. It is there when one of the project's open sessions has a note, which is what the dashboard reads too. At the top is the first thing you can do, and below it one line per piece of work: whose turn it is, which merge request has a conflict, and with an arrow what can follow. Choosing a box opens its session. Sessions are matched by repository, so work on the project's merge request from another folder is included.
+**Open Panorama** on a card shows that project on one page with three tabs. It is there when one of the project's open sessions has a note, which is what the dashboard reads too, or when the project has one of the documents below.
+
+- **Snapshot** opens first and shows where the work stands. At the top is the first thing you can do, and below it one line per piece of work: whose turn it is, which merge request has a conflict, and with an arrow what can follow. Choosing a box opens its session. Sessions are matched by repository, so work on the project's merge request from another folder is included.
+- **Blueprint** shows why the project exists, its goals, what success looks like and what it leaves out, from `docs/intent.md`, and the five latest decisions with their reasons, from `docs/decisions.md`, `docs/adr/` and `adr/`.
+- **Roadmap** shows the stages of `docs/roadmap.md` in order, the one you are in, what ends each, and its progress, counted from the checkboxes of the plans it names. It links the sources the roadmap names. **Needs review** appears once the roadmap was last confirmed more than 30 days ago.
+
+Without those documents there is **Create Panorama**. It starts a session in the project's own folder, with the provider and model of the project's latest session and the provider's default permission mode, and asks it to draft the missing ones from your README, specs, plans and decisions, to leave what it cannot find empty and to ask you. It is told not to change a document that exists, and to keep the drafts out of Git unless you say the repository is yours. The page says **Draft** until you confirm the drafts in that session. When a connected host has not been read yet, it names that host and asks for a second press, since the documents can be there.
+
+When several hosts have the repository, the one with the documents is shown, and among those the one with the newest commit. Each host's plugin reads the documents from the project's folder on that host, every 15 seconds while a Panorama or the project cards are open, and sends the text that is shown to your app. They are not stored on another host. A document over 200 KB is named instead of shown, and a plan is read only when it is a Markdown file inside the project.
 
 ## Pinboard
 

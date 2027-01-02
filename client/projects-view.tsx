@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { FlatList, Icon, TextInput } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { z } from "zod";
 import { PROJECTS_PREFERENCES } from "../shared/preferences";
@@ -10,7 +10,9 @@ import { DashboardChip } from "./dashboard-view";
 import { clockTime, matchesQuery } from "./filters";
 import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
-import { isNoted, projectFinder } from "./panorama-model";
+import { CreatePanoramaChip } from "./panorama-docs-view";
+import { copyFinder, draftSession, hasDocuments, isNoted, projectFinder } from "./panorama-model";
+import { useProjectCopies } from "./panorama-source";
 import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import type { TimelineTarget } from "./timeline-screen";
 import {
@@ -26,6 +28,7 @@ import {
   type ProjectSort,
   type ProjectState,
 } from "./timeline-model";
+import { useAppActive } from "./use-app-active";
 import { useDevicePreferences } from "./use-device-preferences";
 import { useLiveSessions } from "./use-live-sessions";
 
@@ -57,7 +60,7 @@ function whenLabel(at: string, today: string): string {
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", ...year });
 }
 
-interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout"> {
+interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout" | "navigation"> {
   /** The grid's host choice, which both views share. */
   host: string | null;
   onHost: (hostId: string | null) => void;
@@ -70,7 +73,7 @@ interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout"> 
 }
 
 /** One card per project on every host, from the same sessions as the timeline. */
-export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onOpenPanorama, onShowDashboard, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
+export function ProjectsView({ theme, layout, navigation, host: chosenHost, onHost, onOpen, onOpenPanorama, onShowDashboard, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
@@ -85,11 +88,22 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
   // Background sessions are hidden in the timeline a card opens, so they are not counted here.
   const foreground = useMemo(() => rows.filter((row) => !row.background), [rows]);
   const notes = useNotes();
-  const withPanorama = useMemo(() => {
+  const { copies, hostIds: readHostIds } = useProjectCopies(useAppActive());
+  /** Each project's folder, and whether its sessions or documents already give it a Panorama. */
+  const panoramas = useMemo(() => {
     const belongsTo = projectFinder(rows, notes);
+    const copyOf = copyFinder(copies, rows, notes.git);
     const noted = rows.filter((row) => isNoted(row, notes));
-    return new Set([...new Set(rows.map((row) => row.project))].filter((project) => noted.some(belongsTo(project))));
-  }, [rows, notes]);
+    return new Map([...new Set(rows.map((row) => row.project))].map((project) => {
+      const copy = copyOf(project);
+      return [project, { copy, opens: noted.some(belongsTo(project)) || (copy !== null && hasDocuments(copy.docs)) }] as const;
+    }));
+  }, [rows, notes, copies]);
+  const panoramaChip = (project: string): ReactNode => {
+    const { copy = null, opens = false } = panoramas.get(project) ?? {};
+    if (opens) return action("Open Panorama", "Map", () => onOpenPanorama(project));
+    return copy && navigation ? <CreatePanoramaChip theme={theme} navigation={navigation} copy={copy} drafting={draftSession(rows, copy)} hosts={hosts} readHostIds={readHostIds} /> : null;
+  };
   const trimmed = query.trim();
   /** Each host's cards that match the search, and those of all hosts under null. */
   const searched = useMemo(() => {
@@ -221,7 +235,7 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
             keyExtractor={(item: Row) => item.key}
             contentContainerStyle={{ paddingHorizontal: GAP / 2, paddingBottom: 24 }}
             keyboardShouldPersistTaps="handled"
-            extraData={{ theme, columns, host, hosts, today, showOlder, withPanorama }}
+            extraData={{ theme, columns, host, hosts, today, showOlder, panoramas, readHostIds }}
             renderItem={({ item }: { item: Row }) =>
               item.type === "older" ? (
                 <Pressable
@@ -247,7 +261,7 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
                         today={today}
                         hosts={host === null && hosts.length > 1 ? card.hostIds.map(hostLabel).join(", ") : null}
                         onOpen={() => onOpen({ project: card.name, host })}
-                        onOpenPanorama={withPanorama.has(card.name) ? () => onOpenPanorama(card.name) : undefined}
+                        panorama={panoramaChip(card.name)}
                       />
                     </View>
                   ))}
@@ -261,8 +275,8 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
   );
 }
 
-function ProjectTile(props: { theme: PluginTheme; card: ProjectCard; today: string; hosts: string | null; onOpen: () => void; onOpenPanorama?: () => void }) {
-  const { theme, card, today, hosts, onOpen, onOpenPanorama } = props;
+function ProjectTile(props: { theme: PluginTheme; card: ProjectCard; today: string; hosts: string | null; onOpen: () => void; panorama: ReactNode }) {
+  const { theme, card, today, hosts, onOpen, panorama } = props;
   const { colors } = theme;
   const color = projectColor(card.name);
   const counts = CARD_STATES.flatMap((state) => {
@@ -318,11 +332,7 @@ function ProjectTile(props: { theme: PluginTheme; card: ProjectCard; today: stri
           {[size, hosts].filter(Boolean).join("  ·  ")}
         </Text>
       </Pressable>
-      {onOpenPanorama ? (
-        <View style={{ flexDirection: "row", paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12 }}>
-          <Chip theme={theme} label="Open Panorama" leading={<Icon name="Map" size={13} color={colors.accent} />} selected={false} onPress={onOpenPanorama} />
-        </View>
-      ) : null}
+      {panorama ? <View style={{ flexDirection: "row", paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12 }}>{panorama}</View> : null}
     </View>
   );
 }

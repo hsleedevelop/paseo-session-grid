@@ -400,13 +400,14 @@ function SessionScreen(props: PluginScreenProps) {
     );
   }
   if (prefs.panorama !== null) {
-    return <PanoramaView theme={theme} layout={layout} navigation={navigation} project={prefs.panorama} onShowProjects={() => openView("projects")} />;
+    return <PanoramaView key={prefs.panorama} theme={theme} layout={layout} navigation={navigation} project={prefs.panorama} onShowProjects={() => openView("projects")} />;
   }
   if (prefs.projects) {
     return (
       <ProjectsView
         theme={theme}
         layout={layout}
+        navigation={navigation}
         onShowDashboard={() => openView("dashboard")}
         host={prefs.host}
         onHost={(serverId) => setPrefs({ host: serverId })}

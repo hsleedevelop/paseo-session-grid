@@ -1,5 +1,7 @@
 /** Pure logic of a project's Panorama: which sessions belong to it and where its work stands. */
 import type { Notes } from "../shared/notes";
+import { PANORAMA_LABEL, type PanoramaDocs, type Plan, type Roadmap } from "../shared/panorama.ts";
+import type { ProjectCopy } from "./panorama-source";
 import { awaitsUser, buildThreads, isSameRequest, type Member, type Thread } from "./threads.ts";
 import type { SessionRow } from "./timeline-model";
 import { actionOf, nameOf, type TodoItem, type TodoSection } from "./todo-model.ts";
@@ -18,21 +20,30 @@ export const repoOf = (url: string): string =>
     .replace(/\.git$/, "")
     .toLowerCase();
 
+const remoteFinder = (git: Notes["git"]) => ({ agentId }: SessionRow): string | null => {
+  const state = git[agentId];
+  return state?.isGit && state.remote ? repoOf(state.remote) : null;
+};
+
+/** The repositories each project's sessions have open. */
+function reposByProject(rows: readonly SessionRow[], git: Notes["git"]): Map<string, Set<string>> {
+  const remoteOf = remoteFinder(git);
+  const repos = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const remote = remoteOf(row);
+    if (remote) repos.set(row.project, (repos.get(row.project) ?? new Set()).add(remote));
+  }
+  return repos;
+}
+
 /**
  * Tells the sessions of a project, which is a project name as on the cards. The repository decides: the
  * one of the change request a session works on, then its folder's. Without either, as when its worktree
  * is gone, its project name does.
  */
 export function projectFinder(rows: readonly SessionRow[], { notes, git, mrs }: Pick<Notes, "notes" | "git" | "mrs">): (project: string) => (row: SessionRow) => boolean {
-  const remoteOf = ({ agentId }: SessionRow) => {
-    const state = git[agentId];
-    return state?.isGit && state.remote ? repoOf(state.remote) : null;
-  };
-  const repos = new Map<string, Set<string>>();
-  for (const row of rows) {
-    const remote = remoteOf(row);
-    if (remote) repos.set(row.project, (repos.get(row.project) ?? new Set()).add(remote));
-  }
+  const remoteOf = remoteFinder(git);
+  const repos = reposByProject(rows, git);
   const known = new Set([...repos.values()].flatMap((own) => [...own]));
   const repoOfRow = (row: SessionRow) => {
     const request = mrs[notes[row.agentId]?.target ?? ""];
@@ -52,6 +63,47 @@ export function projectFinder(rows: readonly SessionRow[], { notes, git, mrs }: 
 /** Whether a session gives its project a Panorama: it has a note and the dashboard lists it. */
 export const isNoted = (row: SessionRow, { notes, hidden }: Pick<Notes, "notes" | "hidden">): boolean =>
   row.state !== "archived" && !row.sub && !row.background && notes[row.agentId] !== undefined && !hidden.includes(row.agentId);
+
+export const hasDocuments = ({ intent, roadmap }: PanoramaDocs): boolean => intent !== null || roadmap !== null;
+
+/**
+ * Gives the copy of a project to show. Several Macs can have its repository, also under another name:
+ * one with documents comes first, as they can be kept out of Git, and then the newest commit.
+ */
+export function copyFinder(copies: readonly ProjectCopy[], rows: readonly SessionRow[], git: Notes["git"]): (project: string) => ProjectCopy | null {
+  const repos = reposByProject(rows, git);
+  const time = ({ committedAt }: ProjectCopy) => (committedAt === null ? 0 : Date.parse(committedAt));
+  return (project) => {
+    const named = copies.filter(({ name }) => name === project);
+    // The sessions' folders say which repository the name means; without them its own copies do.
+    const own = repos.get(project) ?? new Set(named.flatMap(({ remote }) => (remote === null ? [] : repoOf(remote))));
+    // A part of a repository shares its remote with the whole, so it is only found by name.
+    const isPart = named.some(({ remote }) => remote === null);
+    return (
+      (isPart ? named : copies)
+        .filter(({ name, remote }) => (remote === null ? name === project : own.has(repoOf(remote))))
+        .sort((a, b) => Number(hasDocuments(b.docs)) - Number(hasDocuments(a.docs)) || time(b) - time(a) || Number(b.name === project) - Number(a.name === project))[0] ?? null
+    );
+  };
+}
+
+/** The open session that drafts the copy's documents. */
+export const draftSession = (rows: readonly SessionRow[], { hostId, name }: Pick<ProjectCopy, "hostId" | "name">): SessionRow | null =>
+  rows.find((row) => row.hostId === hostId && row.project === name && row.state !== "archived" && row.labels.includes(PANORAMA_LABEL)) ?? null;
+
+/** The checkboxes of a stage's plans together, or null when there are none. */
+export function progressOf(plans: readonly Plan[]): Pick<Plan, "done" | "total"> | null {
+  const total = plans.reduce((sum, plan) => sum + plan.total, 0);
+  return total === 0 ? null : { done: plans.reduce((sum, plan) => sum + plan.done, 0), total };
+}
+
+const REVIEW_DAYS = 30;
+
+/** Whether the roadmap was last confirmed too long ago. A draft has yet to be confirmed. */
+export function needsReview({ draft, checkedOn }: Roadmap, now: number): boolean {
+  if (draft || checkedOn === null) return false;
+  return now - new Date(`${checkedOn}T00:00:00`).getTime() >= (REVIEW_DAYS + 1) * 86_400_000;
+}
 
 /** `mine`: the user's turn. `later`: what can follow once something before it is done. */
 export type StepState = "approval" | "error" | "mine" | "conflict" | "waiting" | "running" | "same" | "done" | "later";

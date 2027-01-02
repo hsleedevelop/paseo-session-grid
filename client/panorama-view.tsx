@@ -1,13 +1,15 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Linking, Pressable, Text, View } from "react-native";
 import { Chip } from "./chip";
 import { NoteText } from "./dashboard-view";
 import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
-import { detailOf, projectFinder, projectSnapshot, type Lane, type Step, type StepState } from "./panorama-model";
+import { BlueprintTab, CreatePanoramaChip, Mark, Part, RoadmapTab } from "./panorama-docs-view";
+import { copyFinder, detailOf, draftSession, needsReview, projectFinder, projectSnapshot, type Lane, type Snapshot, type Step, type StepState } from "./panorama-model";
+import { openProjectFile, useProjectCopies } from "./panorama-source";
 import { useHostPins } from "./pin-source";
 import { SessionNotices } from "./session-parts";
 import type { SessionRow } from "./timeline-model";
@@ -59,12 +61,15 @@ function toneOf({ colors }: PluginTheme, state: StepState): string {
   }
 }
 
+const TABS = ["Blueprint", "Roadmap", "Snapshot"] as const;
+type Tab = (typeof TABS)[number];
+
 interface PanoramaViewProps extends Pick<PluginScreenProps, "theme" | "layout" | "navigation"> {
   project: string;
   onShowProjects: () => void;
 }
 
-/** One project on one page. So far its Snapshot: where to start again, and what waits for what. */
+/** One project on one page: why it exists, where it is among its stages, and where to start again. */
 export function PanoramaView({ theme, layout, navigation, project, onShowProjects }: PanoramaViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
@@ -73,20 +78,43 @@ export function PanoramaView({ theme, layout, navigation, project, onShowProject
   const pins = useHostPins();
   const appActive = useAppActive();
   const caches = useCacheTimes(appActive);
+  const { copies, hostIds: readHostIds } = useProjectCopies(appActive);
   const now = useNow(appActive);
   const [width, setWidth] = useState(0);
+  const [tab, setTab] = useState<Tab>("Snapshot");
 
   const belongs = useMemo(() => projectFinder(rows, notes)(project), [rows, notes, project]);
   const isPinned = ({ hostId, agentId }: SessionRow) => pins.get(hostId)?.has(agentId) ?? false;
   const board = todoBoard(rows, notes, isPinned, ({ agentId }) => caches.live.get(agentId), now);
-  const { resume, lanes, finished, unwritten } = projectSnapshot(board, notes, belongs);
+  const snapshot = projectSnapshot(board, notes, belongs);
+  const { lanes, finished, unwritten } = snapshot;
   const shown = new Set([...lanes.flatMap(({ steps }) => steps.map(({ item }) => item)), ...finished, ...unwritten].map(({ row: session }) => session.hostId));
-  const hostNames = hosts.filter(({ serverId }) => shown.has(serverId)).map(({ label }) => label).join(", ");
   // A lane can hold sessions of other projects that this one waits for.
   const states = lanes.flatMap(({ steps }) => steps.filter(({ item }) => belongs(item.row)).map(({ state }) => state));
   const open = ({ row: { agentId, hostId } }: TodoItem) => (navigation ? () => navigation.openAgent({ agentId, serverId: hostId }) : undefined);
+
+  const copy = useMemo(() => copyFinder(copies, rows, notes.git)(project), [copies, rows, notes, project]);
+  const { intent = null, roadmap = null } = copy?.docs ?? {};
+  const document = tab === "Blueprint" ? intent : tab === "Roadmap" ? roadmap : null;
+  const draft = intent?.draft || roadmap?.draft;
+  const stages = roadmap?.stages.filter(({ state }) => state === "now").map(({ name }) => name) ?? [];
+  const drafting = copy && draftSession(rows, copy);
+  const create = copy ? <CreatePanoramaChip theme={theme} navigation={navigation} copy={copy} drafting={drafting} hosts={hosts} readHostIds={readHostIds} /> : null;
+  /** A workspace of the project on the documents' Mac, to open its files in. */
+  const workspaceId = copy && rows.find((session) => session.hostId === copy.hostId && session.project === copy.name && session.workspaceId && session.state !== "archived")?.workspaceId;
+  const openFile = navigation && copy && workspaceId
+    ? (path: string) => {
+        openProjectFile(copy, workspaceId, path);
+        navigation.openWorkspace({ workspaceId, serverId: copy.hostId });
+      }
+    : undefined;
+
+  const hostNames = (ids: ReadonlySet<string>) => hosts.filter(({ serverId }) => ids.has(serverId)).map(({ label }) => label).join(", ");
+  const source = tab === "Snapshot"
+    ? [hostNames(shown), notes.available && `요약 확인 ${new Date(notes.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}`]
+    : [copy && hostNames(new Set([copy.hostId])), document && (document.draft ? "초안, 확인 전" : document.checkedOn ? `확인 ${document.checkedOn}` : "확인 날짜 없음")];
   const padding = layout.compact ? 12 : 20;
-  const muted = { color: colors.foregroundMuted, fontSize: 13 } as const;
+  const inner = width - 2 * padding;
   const empty = !notes.available
     ? "연결된 Mac에 요약 파일이 없습니다."
     : loading && shown.size === 0
@@ -103,47 +131,67 @@ export function PanoramaView({ theme, layout, navigation, project, onShowProject
           <View style={row}>
             <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: projectColor(project) }} />
             <Text accessibilityRole="header" style={{ flexShrink: 1, color: colors.foreground, fontSize: 21, fontWeight: "600" }}>{project}</Text>
+            {draft ? <Mark text="Draft" tone={colors.statusWarning} /> : null}
+            {roadmap && needsReview(roadmap, now) ? <Mark text="Needs review" tone={colors.statusDanger} /> : null}
             {COUNTS.map(({ label, states: counted }) => {
               const count = states.filter((state) => counted.includes(state)).length;
-              const tone = toneOf(theme, counted[0]!);
-              return count > 0 ? (
-                <Text key={label} style={{ color: tone, fontSize: 12, fontWeight: "600", paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>{`${label} ${count}`}</Text>
-              ) : null;
+              return count > 0 ? <Mark key={label} text={`${label} ${count}`} tone={toneOf(theme, counted[0]!)} /> : null;
             })}
           </View>
-          <Text style={{ color: colors.foregroundMuted, fontSize: 12 }}>
-            {[
-              "Snapshot",
-              hostNames,
-              notes.available && `요약 확인 ${new Date(notes.updatedAt).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" })}`,
-            ].filter(Boolean).join("  ·  ")}
-          </Text>
+          {intent ? (
+            <Text selectable style={{ color: intent.line ? colors.foreground : colors.foregroundMuted, fontSize: 15, lineHeight: 22 }}>
+              {intent.line?.replace(/[*`]/g, "") ?? "목표: 작성 필요"}
+            </Text>
+          ) : null}
+          {roadmap ? (
+            <Text style={{ color: colors.foreground, fontSize: 13 }}>
+              {"지금 단계: "}
+              <Text style={{ fontWeight: "600" }}>{stages.join(", ") || "작성 필요"}</Text>
+            </Text>
+          ) : null}
+          <View style={row}>
+            <Text style={{ flexShrink: 1, color: colors.foregroundMuted, fontSize: 12 }}>{source.filter(Boolean).join("  ·  ")}</Text>
+            {draft && drafting ? create : null}
+          </View>
           <SessionNotices theme={theme} sessions={sessions} host={null} />
           {notes.error ? <Text style={{ color: colors.statusDanger, fontSize: 12 }}>요약 파일을 읽지 못해 이전 요약을 보여 드립니다.</Text> : null}
+          <View accessibilityRole="tablist" style={[row, { marginTop: 4 }]}>
+            {TABS.map((name) => <Chip key={name} theme={theme} role="tab" label={name} selected={name === tab} onPress={() => setTab(name)} />)}
+          </View>
         </View>
 
-        {resume ? <Resume theme={theme} item={resume} onOpen={open(resume)} /> : null}
-
-        <Part theme={theme} title="일의 흐름">
-          {lanes.length === 0 ? <Text style={muted}>{empty}</Text> : null}
-          <View>
-            {lanes.map((lane, index) => <LaneRow key={lane.key} theme={theme} lane={lane} first={index === 0} width={width - 2 * padding} open={open} belongs={belongs} />)}
-          </View>
-        </Part>
-
-        {finished.length > 0 ? <Names theme={theme} title="닫을 것" items={finished} open={open} /> : null}
-        {unwritten.length > 0 ? <Names theme={theme} title="요약 전" items={unwritten} open={open} /> : null}
+        {tab === "Blueprint" ? <BlueprintTab theme={theme} copy={copy} width={inner} create={create} openFile={openFile} /> : null}
+        {tab === "Roadmap" ? <RoadmapTab theme={theme} copy={copy} width={inner} create={create} openFile={openFile} /> : null}
+        {tab === "Snapshot" ? <SnapshotTab theme={theme} snapshot={snapshot} empty={empty} width={inner} open={open} belongs={belongs} /> : null}
       </ScrollView>
     </View>
   );
 }
 
-function Part({ theme, title, children }: { theme: PluginTheme; title: string; children: ReactNode }) {
+/** Where to start again, and what waits for what. */
+function SnapshotTab({ theme, snapshot, empty, width, open, belongs }: {
+  theme: PluginTheme;
+  snapshot: Snapshot;
+  empty: string;
+  width: number;
+  open: (item: TodoItem) => (() => void) | undefined;
+  belongs: (row: SessionRow) => boolean;
+}) {
+  const { resume, lanes, finished, unwritten } = snapshot;
   return (
-    <View style={{ gap: 8 }}>
-      <Text accessibilityRole="header" style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "600" }}>{title}</Text>
-      {children}
-    </View>
+    <>
+      {resume ? <Resume theme={theme} item={resume} onOpen={open(resume)} /> : null}
+
+      <Part theme={theme} title="일의 흐름">
+        {lanes.length === 0 ? <Text style={{ color: theme.colors.foregroundMuted, fontSize: 13 }}>{empty}</Text> : null}
+        <View>
+          {lanes.map((lane, index) => <LaneRow key={lane.key} theme={theme} lane={lane} first={index === 0} width={width} open={open} belongs={belongs} />)}
+        </View>
+      </Part>
+
+      {finished.length > 0 ? <Names theme={theme} title="닫을 것" items={finished} open={open} /> : null}
+      {unwritten.length > 0 ? <Names theme={theme} title="요약 전" items={unwritten} open={open} /> : null}
+    </>
   );
 }
 
