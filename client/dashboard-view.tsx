@@ -10,6 +10,7 @@ import { Chip } from "./chip";
 import { fillComposer } from "./composer-source";
 import { STATUS_LABEL } from "./filters";
 import { gitBadges, removal, type GitBadge, type Tone } from "./git-state";
+import { useLastReply } from "./last-reply";
 import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
 import { useHostPins } from "./pin-source";
@@ -20,7 +21,7 @@ import { StatusRing } from "./tile";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
 import { awaitsUser, buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
-import { cleanupEnded, foldersInUse, isImportant, textParts, titleBeside, todoBoard, type CleanupRequest, type TodoItem, type TodoSection } from "./todo-model";
+import { cleanupEnded, foldersInUse, isImportant, shortTime, textParts, titleBeside, todoBoard, type CleanupRequest, type TodoItem, type TodoSection } from "./todo-model";
 import { useAppActive } from "./use-app-active";
 import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
@@ -199,6 +200,7 @@ export function DashboardView({ theme, layout, navigation, onShowGrid, onShowPro
     cache: caches.live.get(item.row.agentId),
     host: hosts.length > 1 ? hostLabel(item.row.hostId) : null,
     pinned: isPinned(item.row),
+    now,
     onOpen: navigation ? () => navigation.openAgent({ agentId: item.row.agentId, serverId: item.row.hostId }) : undefined,
   });
   const threadProps = (thread: Thread) => ({
@@ -497,6 +499,7 @@ interface ItemProps {
   cache: CacheLeft | undefined;
   host: string | null;
   pinned: boolean;
+  now: number;
   onOpen?: () => void;
 }
 
@@ -545,11 +548,12 @@ function GitCell({ theme, badge }: { theme: PluginTheme; badge: GitBadge | null 
 }
 
 /** The session's name, which opens it, and its live status. Lists that are not grouped name the project too. */
-function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject, markClosed = true }: ItemProps & { showProject: boolean; markClosed?: boolean }) {
+function SessionLine({ theme, item, cache, host, pinned, now, onOpen, showProject, markClosed = true }: ItemProps & { showProject: boolean; markClosed?: boolean }) {
   const { colors } = theme;
   const { row: session, outdated } = item;
   const state = STATE_TEXT[session.state];
   const title = titleBeside(item);
+  const repliedAt = useLastReply(session);
   return (
     <View style={{ gap: 4 }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
@@ -568,6 +572,7 @@ function SessionLine({ theme, item, cache, host, pinned, onOpen, showProject, ma
         {state ? <Badge text={state} color={stateColor(theme, session.state)} /> : null}
         {outdated && session.state !== "running" ? <Badge text="요약이 오래됨" color={colors.statusWarning} /> : null}
         {host ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{host}</Text> : null}
+        {repliedAt ? <Text style={{ color: colors.foregroundMuted, fontSize: 11 }}>{`${shortTime(repliedAt, now)} 응답`}</Text> : null}
         {cache ? <CacheLabel theme={theme} cache={cache} /> : null}
       </View>
     </View>

@@ -1,7 +1,7 @@
 /** Pure logic of the to-do board: which sessions it lists, where, and whether their notes still hold. */
 import { compareLoss, type CacheLeft } from "./cache-model.ts";
 import type { Note, Notes } from "../shared/notes";
-import type { SessionRow } from "./timeline-model";
+import { dayKey, type SessionRow } from "./timeline-model.ts";
 
 /**
  * `now`: an agent is blocked or a prompt cache is about to be lost. `reply`: an answer is all it takes.
@@ -143,4 +143,11 @@ export function promptedText(at: string, now: number): string {
   if (minutes < 1) return "방금 지시";
   const hours = Math.floor(minutes / 60);
   return `${[hours > 0 && `${hours}시간`, minutes % 60 > 0 && `${minutes % 60}분`].filter(Boolean).join(" ")} 전 지시`;
+}
+
+/** The time of day, with the date before it unless it is today. */
+export function shortTime(at: string, now: number): string {
+  const date = new Date(at);
+  const time = [date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
+  return dayKey(at) === dayKey(now) ? time : `${date.getMonth() + 1}/${date.getDate()} ${time}`;
 }

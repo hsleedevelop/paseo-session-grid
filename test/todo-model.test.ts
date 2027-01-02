@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CacheLeft } from "../client/cache-model.ts";
 import type { Note } from "../shared/notes.ts";
 import { toSessionRow, type ListedSession } from "../client/timeline-model.ts";
-import { cleanupEnded, foldersInUse, promptedText, textParts, titleBeside, todoBoard } from "../client/todo-model.ts";
+import { cleanupEnded, foldersInUse, promptedText, shortTime, textParts, titleBeside, todoBoard } from "../client/todo-model.ts";
 
 const NOW = Date.parse("2026-12-24T12:00:00.000Z");
 const AT = "2026-12-24T03:00:00.000Z";
@@ -109,6 +109,15 @@ test("only web links in a note become links", () => {
 test("the time since a prompt is in minutes, then hours", () => {
   const ago = (minutes: number) => promptedText(new Date(NOW - minutes * 60_000).toISOString(), NOW);
   assert.deepEqual([0, 12, 60, 135].map(ago), ["방금 지시", "12분 전 지시", "1시간 전 지시", "2시간 15분 전 지시"]);
+});
+
+test("a time has its date unless it is today", () => {
+  const now = new Date(2027, 0, 2, 0, 30).getTime();
+  const at = (...time: [number, number, number, number, number]) => shortTime(new Date(...time).toISOString(), now);
+  assert.equal(at(2027, 0, 2, 0, 5), "00:05");
+  // Half an hour earlier, but yesterday.
+  assert.equal(at(2027, 0, 1, 23, 59), "1/1 23:59");
+  assert.equal(at(2026, 11, 31, 9, 7), "12/31 09:07");
 });
 
 test("a session's own title shows only when its note calls it something else", () => {

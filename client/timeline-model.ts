@@ -23,6 +23,8 @@ export interface SessionRow {
   background: boolean;
   createdAt: string;
   archivedAt: string | null;
+  /** Moves with anything that happens to the session, also when its runtime stops. */
+  updatedAt: string | null;
   /** When the session was last prompted, or created when it never was. Orders and dates the row. */
   at: string;
   /** When it last began to need attention, until it is opened. */
@@ -40,6 +42,7 @@ export interface ListedSession {
   status: string;
   labels: Record<string, string>;
   createdAt: string;
+  updatedAt?: string;
   lastUserMessageAt: string | null;
   archivedAt?: string | null;
   requiresAttention?: boolean;
@@ -87,6 +90,7 @@ export function toSessionRow(hostId: string, agent: ListedSession, project: List
     background: agent.background ?? false,
     createdAt: agent.createdAt,
     archivedAt: agent.archivedAt ?? null,
+    updatedAt: agent.updatedAt ?? null,
     // Not `updatedAt`: archiving a session moves it, which would pile old sessions onto that day.
     at: agent.lastUserMessageAt ?? agent.createdAt,
     attentionAt: agent.requiresAttention ? (agent.attentionTimestamp ?? null) : null,
