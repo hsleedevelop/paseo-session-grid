@@ -21,7 +21,7 @@ import { StatusRing } from "./tile";
 import type { SessionRow, SessionState } from "./timeline-model";
 import type { GitState, Notes } from "../shared/notes";
 import { awaitsUser, buildThreads, intoColumns, isSameRequest, matches, type Flag, type Member, type Thread } from "./threads";
-import { cleanupEnded, foldersInUse, isImportant, shortTime, textParts, titleBeside, todoBoard, type CleanupRequest, type TodoItem, type TodoSection } from "./todo-model";
+import { actionOf, cleanupEnded, foldersInUse, isImportant, nameOf, shortTime, textParts, titleBeside, todoBoard, type CleanupRequest, type TodoItem, type TodoSection } from "./todo-model";
 import { useAppActive } from "./use-app-active";
 import { useCacheTimes } from "./use-cache-times";
 import { useDevicePreferences } from "./use-device-preferences";
@@ -503,7 +503,6 @@ interface ItemProps {
   onOpen?: () => void;
 }
 
-const nameOf = ({ row, note }: TodoItem) => note?.name || row.title || "이름 없는 세션";
 /** A choice belongs to the note it was made for. */
 const choiceOf = ({ row, note }: TodoItem) => `${row.key}@${note?.readAt ?? ""}`;
 /** The suggested answer while its note still holds. */
@@ -513,7 +512,7 @@ function toneColor({ colors }: PluginTheme, tone: Tone): string {
   return { good: colors.statusSuccess, warn: colors.statusWarning, bad: colors.statusDanger, neutral: colors.foregroundMuted }[tone];
 }
 
-function NoteText({ theme, text, muted, lines }: { theme: PluginTheme; text: string; muted?: boolean; lines?: number }) {
+export function NoteText({ theme, text, muted, lines }: { theme: PluginTheme; text: string; muted?: boolean; lines?: number }) {
   const { colors } = theme;
   return (
     <Text selectable numberOfLines={lines} style={{ color: muted ? colors.foregroundMuted : colors.foreground, fontSize: 13, lineHeight: 20 }}>
@@ -723,7 +722,6 @@ function ThreadRow({ member, git, push, rail, chosen, choose, sent, onSent, colu
   const fresh = note && !outdated ? note : null;
   const quiet = QUIET_ROLE[member.role];
   const reply = member.role === "own" ? replyOf(item) : "";
-  const fallback = session.state === "waiting" ? "세션을 열어 승인하거나 답해 주십시오." : session.state === "error" ? "세션을 열어 오류를 확인해 주십시오." : "요약을 준비하고 있습니다.";
   const detail = fresh ? fresh.todo || fresh.state : (note?.state ?? "");
   const badges = gitBadges(git, false);
   const tone = member.role === "own" ? colors.accent : member.role === "running" ? stateColor(theme, "running") : colors.foregroundMuted;
@@ -739,7 +737,7 @@ function ThreadRow({ member, git, push, rail, chosen, choose, sent, onSent, colu
       ) : (
         <>
           {member.role === "next" ? <Text style={{ color: colors.statusWarning, fontSize: 11 }}>{`이어서 · ${member.after.find(({ blocks }) => blocks)?.label ?? "앞 일이 끝난 뒤"}`}</Text> : null}
-          <Text selectable style={{ color: member.role === "next" ? colors.foregroundMuted : colors.foreground, fontSize: list ? 14 : 15, lineHeight: 21, fontWeight: "600" }}>{fresh ? fresh.action || nameOf(item) : fallback}</Text>
+          <Text selectable style={{ color: member.role === "next" ? colors.foregroundMuted : colors.foreground, fontSize: list ? 14 : 15, lineHeight: 21, fontWeight: "600" }}>{actionOf(item)}</Text>
         </>
       )}
       {!columns ? <SessionLine {...props} markClosed={false} /> : null}

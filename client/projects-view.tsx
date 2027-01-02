@@ -8,7 +8,9 @@ import { PROJECTS_PREFERENCES } from "../shared/preferences";
 import { Chip } from "./chip";
 import { DashboardChip } from "./dashboard-view";
 import { clockTime, matchesQuery } from "./filters";
+import { useNotes } from "./note-source";
 import { projectColor, withAlpha } from "./palette";
+import { isNoted, projectFinder } from "./panorama-model";
 import { PERIOD_LABEL, PERIODS, SessionNotices, STATE_LABEL, stateColor } from "./session-parts";
 import type { TimelineTarget } from "./timeline-screen";
 import {
@@ -60,6 +62,7 @@ interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout"> 
   host: string | null;
   onHost: (hostId: string | null) => void;
   onOpen: (target: TimelineTarget) => void;
+  onOpenPanorama: (project: string) => void;
   onShowDashboard: () => void;
   onShowGrid: () => void;
   onShowTimeline: () => void;
@@ -67,7 +70,7 @@ interface ProjectsViewProps extends Pick<PluginScreenProps, "theme" | "layout"> 
 }
 
 /** One card per project on every host, from the same sessions as the timeline. */
-export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onShowDashboard, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
+export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, onOpenPanorama, onShowDashboard, onShowGrid, onShowTimeline, onShowPinboard }: ProjectsViewProps) {
   const { colors } = theme;
   const sessions = useLiveSessions();
   const { hosts, hostIds, onlineHostIds, rows, loading, errors, refresh } = sessions;
@@ -81,6 +84,12 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
 
   // Background sessions are hidden in the timeline a card opens, so they are not counted here.
   const foreground = useMemo(() => rows.filter((row) => !row.background), [rows]);
+  const notes = useNotes();
+  const withPanorama = useMemo(() => {
+    const belongsTo = projectFinder(rows, notes);
+    const noted = rows.filter((row) => isNoted(row, notes));
+    return new Set([...new Set(rows.map((row) => row.project))].filter((project) => noted.some(belongsTo(project))));
+  }, [rows, notes]);
   const trimmed = query.trim();
   /** Each host's cards that match the search, and those of all hosts under null. */
   const searched = useMemo(() => {
@@ -212,7 +221,7 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
             keyExtractor={(item: Row) => item.key}
             contentContainerStyle={{ paddingHorizontal: GAP / 2, paddingBottom: 24 }}
             keyboardShouldPersistTaps="handled"
-            extraData={{ theme, columns, host, hosts, today, showOlder }}
+            extraData={{ theme, columns, host, hosts, today, showOlder, withPanorama }}
             renderItem={({ item }: { item: Row }) =>
               item.type === "older" ? (
                 <Pressable
@@ -238,6 +247,7 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
                         today={today}
                         hosts={host === null && hosts.length > 1 ? card.hostIds.map(hostLabel).join(", ") : null}
                         onOpen={() => onOpen({ project: card.name, host })}
+                        onOpenPanorama={withPanorama.has(card.name) ? () => onOpenPanorama(card.name) : undefined}
                       />
                     </View>
                   ))}
@@ -251,8 +261,8 @@ export function ProjectsView({ theme, layout, host: chosenHost, onHost, onOpen, 
   );
 }
 
-function ProjectTile(props: { theme: PluginTheme; card: ProjectCard; today: string; hosts: string | null; onOpen: () => void }) {
-  const { theme, card, today, hosts, onOpen } = props;
+function ProjectTile(props: { theme: PluginTheme; card: ProjectCard; today: string; hosts: string | null; onOpen: () => void; onOpenPanorama?: () => void }) {
+  const { theme, card, today, hosts, onOpen, onOpenPanorama } = props;
   const { colors } = theme;
   const color = projectColor(card.name);
   const counts = CARD_STATES.flatMap((state) => {
@@ -263,51 +273,56 @@ function ProjectTile(props: { theme: PluginTheme; card: ProjectCard; today: stri
   const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
   const size = [plural(card.sessions, "session"), card.workspaces ? plural(card.workspaces, "open workspace") : null].filter(Boolean).join("  ·  ");
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[card.name, ...counts.map(({ text }) => text), size, hosts].filter(Boolean).join(", ")}
-      accessibilityHint="Opens the timeline of this project"
-      onPress={onOpen}
-      // RN Web adds `hovered` to the press state; native platforms leave it out.
-      style={(state) => ({
-        flex: 1,
-        gap: 8,
-        padding: 12,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: urgent ? withAlpha(urgent.tone, 0.6) : colors.border,
-        backgroundColor: state.pressed || (state as { hovered?: boolean }).hovered ? colors.surface2 : colors.surface1,
-      })}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />
-        <Text style={{ flex: 1, color: colors.foreground, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
-          {card.name}
-        </Text>
-        <Text style={{ color: colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{whenLabel(card.at, today)}</Text>
-      </View>
-      {counts.length ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {counts.map(({ state, text, tone }) => (
-            <Text key={state} style={{ color: tone, fontSize: 11, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>
-              {text}
-            </Text>
+    // The Panorama button is beside the card's own, as a button cannot hold another one.
+    <View style={{ flex: 1, borderRadius: 10, borderWidth: 1, borderColor: urgent ? withAlpha(urgent.tone, 0.6) : colors.border, backgroundColor: colors.surface1, overflow: "hidden" }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[card.name, ...counts.map(({ text }) => text), size, hosts].filter(Boolean).join(", ")}
+        accessibilityHint="Opens the timeline of this project"
+        onPress={onOpen}
+        // RN Web adds `hovered` to the press state; native platforms leave it out.
+        style={(state) => ({
+          flex: 1,
+          gap: 8,
+          padding: 12,
+          backgroundColor: state.pressed || (state as { hovered?: boolean }).hovered ? colors.surface2 : undefined,
+        })}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />
+          <Text style={{ flex: 1, color: colors.foreground, fontSize: 14, fontWeight: "600" }} numberOfLines={1}>
+            {card.name}
+          </Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: 12, fontVariant: ["tabular-nums"] }}>{whenLabel(card.at, today)}</Text>
+        </View>
+        {counts.length ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {counts.map(({ state, text, tone }) => (
+              <Text key={state} style={{ color: tone, fontSize: 11, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, overflow: "hidden", backgroundColor: withAlpha(tone, 0.14) }}>
+                {text}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+        <View style={{ flexGrow: 1, gap: 4 }}>
+          {card.recent.map((row) => (
+            <View key={row.key} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: stateColor(theme, row.state) }} />
+              <Text style={{ flex: 1, color: row.state === "archived" ? colors.foregroundMuted : withAlpha(colors.foreground, 0.75), fontSize: 12 }} numberOfLines={1}>
+                {workspaceLabel(row) ?? (row.title || "Untitled session")}
+              </Text>
+            </View>
           ))}
         </View>
+        <Text style={{ color: colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
+          {[size, hosts].filter(Boolean).join("  ·  ")}
+        </Text>
+      </Pressable>
+      {onOpenPanorama ? (
+        <View style={{ flexDirection: "row", paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12 }}>
+          <Chip theme={theme} label="Open Panorama" leading={<Icon name="Map" size={13} color={colors.accent} />} selected={false} onPress={onOpenPanorama} />
+        </View>
       ) : null}
-      <View style={{ flexGrow: 1, gap: 4 }}>
-        {card.recent.map((row) => (
-          <View key={row.key} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: stateColor(theme, row.state) }} />
-            <Text style={{ flex: 1, color: row.state === "archived" ? colors.foregroundMuted : withAlpha(colors.foreground, 0.75), fontSize: 12 }} numberOfLines={1}>
-              {workspaceLabel(row) ?? (row.title || "Untitled session")}
-            </Text>
-          </View>
-        ))}
-      </View>
-      <Text style={{ color: colors.foregroundMuted, fontSize: 11 }} numberOfLines={1}>
-        {[size, hosts].filter(Boolean).join("  ·  ")}
-      </Text>
-    </Pressable>
+    </View>
   );
 }

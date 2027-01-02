@@ -18,19 +18,21 @@ const DEFAULTS: GridPreferences = {
   density: "standard",
   timeline: false,
   projects: false,
+  panorama: null,
   pinboard: false,
   dashboard: false,
   lobby: false,
   lobbyLayout: "rooms",
 };
 
-export type GridViewName = "grid" | "lobby" | "projects" | "timeline" | "pinboard" | "dashboard";
+export type GridViewName = "grid" | "lobby" | "projects" | "panorama" | "timeline" | "pinboard" | "dashboard";
 
-/** The choices that show one view and leave the others. */
-export function showView(view: GridViewName): Pick<GridPreferences, "timeline" | "projects" | "pinboard" | "dashboard" | "lobby"> {
+/** The choices that show one view and leave the others. A Panorama is of one `project`. */
+export function showView(view: GridViewName, project: string | null = null): Pick<GridPreferences, "timeline" | "projects" | "panorama" | "pinboard" | "dashboard" | "lobby"> {
   return {
     timeline: view === "timeline",
     projects: view === "projects",
+    panorama: view === "panorama" ? project : null,
     pinboard: view === "pinboard",
     dashboard: view === "dashboard",
     lobby: view === "lobby",

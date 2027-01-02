@@ -6,7 +6,7 @@ const choice = <T extends string>(values: readonly [T, ...T[]]) => z.enum(values
 /** Orders a list by prompt cache, over its own sort; null is off. */
 const cacheSort = choice(["low", "high", "loss"]);
 
-/** The grid's last filter, sort, grouping, density and view (grid, lobby, projects, timeline, pinboard or dashboard) choices, kept on each device. */
+/** The grid's last filter, sort, grouping, density and view (grid, lobby, projects, a project's panorama, timeline, pinboard or dashboard) choices, kept on each device. */
 export const GRID_PREFERENCES = defineSettings({
   id: "grid-preferences",
   scope: "device",
@@ -27,6 +27,8 @@ export const GRID_PREFERENCES = defineSettings({
     timeline: z.boolean().catch(false),
     /** The project cards, shown in place of the grid or lobby. */
     projects: z.boolean().catch(false),
+    /** The project whose Panorama is shown in place of the grid or lobby. */
+    panorama: z.string().nullable().catch(null),
     /** The pinned sessions, shown in place of the grid or lobby. */
     pinboard: z.boolean().catch(false),
     /** What each session needs, shown in place of the grid or lobby. */

@@ -52,6 +52,8 @@ The grid's **Projects** chip or **Open session projects** in the Command Center 
 
 Choosing a card opens the timeline with only that project, replacing the filters the timeline had. Projects with the same name share a card, also across hosts, as in the timeline. Background sessions are not counted, and a project without any session has no card.
 
+**Open Panorama** on a card shows where that project stands on one page. It is there when one of the project's open sessions has a note, which is what the dashboard reads too. At the top is the first thing you can do, and below it one line per piece of work: whose turn it is, which merge request has a conflict, and with an arrow what can follow. Choosing a box opens its session. Sessions are matched by repository, so work on the project's merge request from another folder is included.
+
 ## Pinboard
 
 Pin a session to keep it at hand on its own board. Cards in the grid, rows in the timeline and the **More sessions** rows in the lobby have a pin button. In Rooms and Floors, point at a character to show its pin, or hold the character; on a phone, hold it. A pinned character has 📌 before its name.

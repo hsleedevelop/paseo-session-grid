@@ -31,6 +31,17 @@ export function isOutdated(note: Note, row: SessionRow): boolean {
 export const titleBeside = ({ row, note }: Pick<TodoItem, "row" | "note">): string | null =>
   note?.name && row.title?.trim() && row.title.trim() !== note.name.trim() ? row.title.trim() : null;
 
+export const nameOf = ({ row, note }: Pick<TodoItem, "row" | "note">): string => note?.name || row.title || "이름 없는 세션";
+
+/** What to do next, from the note while it holds. */
+export function actionOf(item: TodoItem): string {
+  const { row, note, outdated } = item;
+  if (note && !outdated) return note.action || nameOf(item);
+  if (row.state === "waiting") return "세션을 열어 승인하거나 답해 주십시오.";
+  if (row.state === "error") return "세션을 열어 오류를 확인해 주십시오.";
+  return row.state === "running" ? "지금 작업 중" : "요약을 준비하고 있습니다.";
+}
+
 export const isImportant = ({ note, outdated }: TodoItem): boolean => note !== null && !outdated && note.important;
 
 function sectionOf({ row, note, outdated }: TodoItem, pinned: boolean, cached: boolean, now: number): TodoSection {

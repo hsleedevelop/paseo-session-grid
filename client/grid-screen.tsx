@@ -43,6 +43,7 @@ import { LobbyView } from "./lobby-view";
 import { statusColor } from "./palette";
 import { CacheSortChip } from "./session-parts";
 import { TerminalTile } from "./terminal-tile";
+import { PanoramaView } from "./panorama-view";
 import { PinboardView } from "./pinboard-view";
 import { PinsProvider } from "./pins";
 import { ProjectsView } from "./projects-view";
@@ -398,6 +399,9 @@ function SessionScreen(props: PluginScreenProps) {
       />
     );
   }
+  if (prefs.panorama !== null) {
+    return <PanoramaView theme={theme} layout={layout} navigation={navigation} project={prefs.panorama} onShowProjects={() => openView("projects")} />;
+  }
   if (prefs.projects) {
     return (
       <ProjectsView
@@ -407,6 +411,7 @@ function SessionScreen(props: PluginScreenProps) {
         host={prefs.host}
         onHost={(serverId) => setPrefs({ host: serverId })}
         onOpen={(target) => openView("timeline", target)}
+        onOpenPanorama={(project) => setPrefs(showView("panorama", project))}
         onShowGrid={() => openView("grid")}
         onShowTimeline={() => openView("timeline")}
         onShowPinboard={() => openView("pinboard")}
